@@ -4,6 +4,11 @@
 **Date:** 2026-07-11
 **Source:** `plan-raw.md` (resolved decisions: native Ubuntu, LangGraph)
 
+> **Portability (2026-12):** Runtime defaults are `~/.metaharness/sandbox` and
+> `~/.metaharness/state.db` (see `.env.example`). Historical `/var/lib/metaharness/...`
+> paths below remain valid **only** as an optional operator override via `SANDBOX_ROOT` —
+> they are not committed defaults and must not appear as hard-coded host homes.
+
 ---
 
 ## 1. Purpose
@@ -284,7 +289,8 @@ LEAD_MODEL=lead
 WORKER_BASE_URL=http://127.0.0.1:8001/v1
 WORKER_MODEL=worker
 QDRANT_URL=http://127.0.0.1:6333
-SANDBOX_ROOT=/var/lib/metaharness/sandbox
+SANDBOX_ROOT=~/.metaharness/sandbox
+# Optional system path: SANDBOX_ROOT=/var/lib/metaharness/sandbox
 MAX_ITERATIONS=5
 LLM_TIMEOUT_S=120
 LLM_RETRIES=3

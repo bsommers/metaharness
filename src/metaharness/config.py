@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from pathlib import Path
-from pydantic import Field
+
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,14 +22,23 @@ class Settings(BaseSettings):
     qdrant_collection: str = "metaharness_kb"
     embed_model: str = "BAAI/bge-m3"
 
-    # Runtime
-    sandbox_root: Path = Path("/var/lib/metaharness/sandbox")
+    # Runtime — defaults live under ~/.metaharness (no root, no host-specific paths)
+    sandbox_root: Path = Path.home() / ".metaharness" / "sandbox"
     max_iterations: int = 5
     llm_timeout_s: int = 120
     llm_retries: int = 3
     network_in_sandbox: bool = False
     log_level: str = "INFO"
     state_db: Path = Path.home() / ".metaharness" / "state.db"
+
+    @field_validator("sandbox_root", "state_db", mode="before")
+    @classmethod
+    def _expand_path(cls, v: object) -> object:
+        if isinstance(v, str):
+            return Path(v).expanduser()
+        if isinstance(v, Path):
+            return v.expanduser()
+        return v
 
 
 _settings: Settings | None = None

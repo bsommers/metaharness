@@ -1,64 +1,152 @@
 # metaharness
 
-Local multi-agent LLM harness: vLLM servers on dual AMD GPUs (lead thinker +
-fast worker), **LangGraph** orchestration, sandboxed tool execution, and a
-Qdrant knowledge base. No external model APIs.
+![metaharness banner](docs/assets/logo.svg)
 
-See [BUILD-SPEC.md](BUILD-SPEC.md) for the full specification.
+> Local multi-agent LLM harness: dual AMD GPUs, LangGraph orchestration, sandboxed tools, optional Qdrant knowledge base — **no cloud model APIs**.
 
-## Hardware binding (verified)
+Lead thinks; worker acts. A cyclic `plan → execute → inspect` graph runs entirely against OpenAI-compatible loopback endpoints (vLLM and/or Ollama). File and shell tools stay inside a per-thread sandbox; network egress is off by default.
 
-| rocm-smi index | Card | gfx | Role |
-|---|---|---|---|
-| **1** | Radeon AI PRO R9700 (32 GB) | gfx1201 | Lead (`:8000`), Mode A only |
-| **0** | RX 7900 XTX (24 GB) | gfx1100 | Worker (`:8001`) |
-| 2 | iGPU 512 MB | gfx1036 | excluded |
+![Architecture overview](docs/assets/examples/architecture-overview.svg)
+
+![Getting started paths](docs/assets/examples/getting-started.svg)
+
+---
+
+## Getting Started (3 examples)
+
+### 1 · Offline gate (no GPU)
+
+```bash
+git clone https://github.com/bsommers/metaharness.git
+cd metaharness
+python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+bash infra/scripts/check.sh
+# expected: [ok] ruff check · [ok] ruff format · [ok] pytest · check: all gates passed
+```
+
+### 2 · Live task (Mode B — worker GPU + optional Ollama lead)
+
+```bash
+cp .env.example .env
+# Mode B: point lead at Ollama if you keep it on GPU 1
+# LEAD_BASE_URL=http://127.0.0.1:11434/v1
+# LEAD_MODEL=qwen38-deepcontext
+
+docker compose -f infra/docker-compose.yml up -d vllm-worker
+./infra/scripts/wait-for-vllm.sh 8001
+.venv/bin/metaharness models
+.venv/bin/metaharness run "write a python script that prints the sum of 1..10, run it, report the output" \
+  --thread sum-smoke --budget 8
+```
+
+![Sum workflow](docs/assets/examples/workflow-sum.svg)
+
+### 3 · Knowledge index (optional Qdrant)
+
+```bash
+docker compose -f infra/docker-compose.yml up -d qdrant
+.venv/bin/metaharness index prompts/
+```
+
+Full onboarding: [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) · Docs index: [docs/README.md](docs/README.md)
+
+---
+
+## What it does
+
+- **Lead / worker split** — long-context planner + fast tool-calling worker on separate GPUs (no cross-GPU TP)
+- **LangGraph loop** — `plan → execute → inspect` with SQLite checkpointing and `--budget` caps
+- **Sandboxed tools** — `run_shell`, `write_file`, `read_file`, `list_files`, `search_knowledge` under `SANDBOX_ROOT/<thread>/`
+- **KB tier** — Qdrant + CPU embeddings (`BAAI/bge-m3`), indexed via `metaharness index`
+- **Offline CI gate** — `infra/scripts/check.sh` (ruff + pytest) runs without GPUs
+
+---
+
+## Architecture (sketch)
+
+```
+  task ──► plan (lead) ──► execute (worker+tools) ──► inspect (lead)
+                ▲                                         │
+                └──────── NEXT / RETRY ◄──────────────────┘
+                                   │ DONE / FAILED → end
+```
+
+Details: [docs/architecture.md](docs/architecture.md)
+
+---
+
+## Project structure
+
+```
+metaharness/
+├── src/metaharness/
+│   ├── cli.py           — Typer entry (`run`, `models`, `status`, `index`)
+│   ├── config.py        — env-driven Settings (portable paths)
+│   ├── agents/          — lead + worker ChatOpenAI clients
+│   ├── graph/           — LangGraph nodes, actions, checkpointer
+│   ├── tools/           — sandbox, files, knowledge, shell
+│   └── kb/              — embedder + indexer
+├── prompts/             — lead / worker system prompts
+├── infra/               — docker-compose + scripts
+├── tests/               — offline unit / E2E / resilience
+├── scripts/             — docs graphics renderer
+└── docs/                — user guides + assets
+```
+
+---
+
+## Configuration
+
+Copy `.env.example` → `.env`. No secrets are required for local vLLM/Ollama; `OPENAI_API_KEY=local` is a langchain placeholder.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `LEAD_BASE_URL` | `http://127.0.0.1:8000/v1` | Lead OpenAI-compatible base |
+| `WORKER_BASE_URL` | `http://127.0.0.1:8001/v1` | Worker base |
+| `OPENAI_API_KEY` | `local` | Required by langchain; ignored by local servers |
+| `SANDBOX_ROOT` | `~/.metaharness/sandbox` | Per-thread workdirs |
+| `STATE_DB` | `~/.metaharness/state.db` | LangGraph SQLite checkpoints |
+| `QDRANT_URL` | `http://127.0.0.1:6333` | Optional KB |
+| `MAX_ITERATIONS` | `5` | Inspect loop budget (CLI `--budget` overrides) |
+| `NETWORK_IN_SANDBOX` | `0` | Keep sandboxed shells offline |
+
+---
 
 ## Deployment modes
 
-- **Mode B (current, live):** worker only. `mh-worker` serves
-  `ibm-granite/granite-4.2-3b` on GPU 0 at `:8001`. The lead is **not required**.
-  ollama may keep running on GPU 1.
-- **Mode A (full stack):** lead (`mh-lead`, `:8000`) + worker. Requires stopping
-  ollama first so the R9700 is free for the lead.
+| Mode | Lead | Worker | Notes |
+|------|------|--------|-------|
+| **B (default)** | Ollama `:11434` (optional) | `mh-worker` `:8001` GPU 0 | Ollama may keep GPU 1 |
+| **A (full)** | `mh-lead` `:8000` GPU 1 | `mh-worker` `:8001` | Stop ollama first |
 
-## Quickstart
+Hardware map is host-specific; override endpoints via `.env`. Do not commit machine paths or keys.
+
+---
+
+## Documentation
+
+| Document | Description |
+|----------|-------------|
+| [Getting Started](docs/GETTING_STARTED.md) | Prerequisites, install, verify, first run |
+| [Purpose](docs/purpose.md) | Why it exists, goals, non-goals |
+| [Architecture](docs/architecture.md) | Components, data flow, decisions |
+| [Running & using](docs/running.md) | CLI, env, modes, exit codes |
+| [How-to](docs/how-to.md) | Recipes: extend tools, debug, deploy |
+| [User manual](docs/usermanual/) | Chaptered guide |
+| [BUILD-SPEC](BUILD-SPEC.md) | Original build specification |
+
+---
+
+## Development
 
 ```bash
-# 1. Preflight (Phase 0)
-./infra/scripts/preflight.sh
-
-# 2a. Mode B: worker only (current setup)
-docker compose -f infra/docker-compose.yml up -d vllm-worker
-./infra/scripts/wait-for-vllm.sh 8001
-
-# 2b. Mode A: full stack (after: systemctl stop ollama)
-docker compose -f infra/docker-compose.yml up -d vllm-lead vllm-worker
-./infra/scripts/wait-for-vllm.sh 8000 && ./infra/scripts/wait-for-vllm.sh 8001
-
-# Optional: knowledge base (Qdrant, pinned to v1.13.2)
-docker compose -f infra/docker-compose.yml up -d qdrant
-
-# 3. Use the harness
-pip install -e .
-metaharness models          # health check endpoints
-metaharness run "write a python script that sums 1..10, run it, report the output"
-
-# Offline tests (no GPU needed)
-PYTHONPATH=src .venv/bin/pytest -q
+.venv/bin/pip install -e '.[dev]'
+bash infra/scripts/check.sh
+python3 scripts/render-graphics.py   # refresh docs/assets
 ```
 
-## Status
+---
 
-Last updated 2026-12-13.
+## License
 
-- [x] Phase 0 — preflight (PASS, see `infra/preflight-report.txt`)
-- [x] Phase 1, plan 01-01 — worker vLLM live on GPU 0 (`:8001`, healthy)
-- [ ] Phase 1, plan 01-02 — lead vLLM on GPU 1 (`:8000`) — pending, Mode A
-- [~] Phase 2 — Qdrant KB: compose service defined (pinned `v1.13.2`); container not necessarily running
-- [x] Phase 3 — skeleton done (graph, tools, sandbox, CLI)
-- [~] Phase 3 — native tool-calling: **in progress** (another agent); not done
-- [~] Phase 4 — offline suite passing (7+ tests); E2E and failure injection not done
-
-Prerequisite (Mode A only): ollama holds ~29 GB VRAM on the R9700; run
-`systemctl stop ollama` before starting `vllm-lead`. This does not block Mode B.
+See repository license / owner terms. Public repo: https://github.com/bsommers/metaharness

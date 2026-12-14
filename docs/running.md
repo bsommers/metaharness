@@ -1,0 +1,116 @@
+# Running & Using
+
+[← Back to Project README](../README.md)
+
+## Contents
+
+- [Prerequisites](#prerequisites)
+- [Install targets](#install-targets)
+- [CLI reference](#cli-reference)
+- [Environment variables](#environment-variables)
+- [Deployment modes](#deployment-modes)
+- [Exit codes](#exit-codes)
+
+## Prerequisites
+
+See [GETTING_STARTED.md](GETTING_STARTED.md). Live runs need a healthy worker endpoint; lead may be vLLM (Mode A) or Ollama (Mode B).
+
+## Install targets
+
+```bash
+# Editable + tests/lint
+python3 -m venv .venv
+.venv/bin/pip install -e '.[dev]'
+
+# Runtime only
+.venv/bin/pip install -e .
+```
+
+Console entry point: `metaharness` → `metaharness.cli:app`.
+
+## CLI reference
+
+| Command | Purpose |
+|---------|---------|
+| `metaharness run TASK` | Plan → execute → inspect loop |
+| `metaharness models` | Health-check lead + worker `/models` |
+| `metaharness status` | GPU (rocm-smi) + endpoints + Qdrant |
+| `metaharness index PATH` | Embed directory into Qdrant |
+
+### `run` options
+
+| Flag | Default | Meaning |
+|------|---------|---------|
+| `--budget N` | `5` | Sets `MAX_ITERATIONS` for this process |
+| `--thread ID` | `adhoc` | Checkpoint + sandbox subdirectory |
+| `--verbose` / `--no-verbose` | off | Stream graph state JSON |
+
+Example:
+
+```bash
+.venv/bin/metaharness run "list files in the sandbox, then write hello.txt" \
+  --thread demo-1 --budget 6 --verbose
+```
+
+## Environment variables
+
+All are optional if defaults work. Values come from process env and `.env` (see `.env.example`).
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `LEAD_BASE_URL` | `http://127.0.0.1:8000/v1` | Mode B often `http://127.0.0.1:11434/v1` |
+| `LEAD_MODEL` | `lead` | Served model name / Ollama tag |
+| `WORKER_BASE_URL` | `http://127.0.0.1:8001/v1` | |
+| `WORKER_MODEL` | `worker` | |
+| `OPENAI_API_KEY` | `local` | Placeholder for langchain |
+| `QDRANT_URL` | `http://127.0.0.1:6333` | |
+| `QDRANT_COLLECTION` | `metaharness_kb` | |
+| `EMBED_MODEL` | `BAAI/bge-m3` | CPU |
+| `SANDBOX_ROOT` | `~/.metaharness/sandbox` | Expanded via `Path.expanduser` |
+| `STATE_DB` | `~/.metaharness/state.db` | |
+| `MAX_ITERATIONS` | `5` | Overridden by `--budget` |
+| `LLM_TIMEOUT_S` | `120` | |
+| `LLM_RETRIES` | `3` | |
+| `NETWORK_IN_SANDBOX` | `0` / false | |
+| `LOG_LEVEL` | `INFO` | |
+
+**Portability:** do not hard-code `/home/<user>/...` in committed files. Prefer `~/.metaharness/...` or relative `./data/sandbox`.
+
+## Deployment modes
+
+### Mode B — worker only (current default path)
+
+```bash
+docker compose -f infra/docker-compose.yml up -d vllm-worker
+./infra/scripts/wait-for-vllm.sh 8001
+```
+
+Lead can remain on Ollama. Set `LEAD_BASE_URL` / `LEAD_MODEL` accordingly.
+
+### Mode A — full stack
+
+```bash
+# Free GPU 1 first if ollama holds it (host-specific):
+# systemctl stop ollama
+docker compose -f infra/docker-compose.yml up -d vllm-lead vllm-worker
+./infra/scripts/wait-for-vllm.sh 8000
+./infra/scripts/wait-for-vllm.sh 8001
+```
+
+### Optional Qdrant
+
+```bash
+docker compose -f infra/docker-compose.yml up -d qdrant
+```
+
+Compose file: `infra/docker-compose.yml` (images and `HIP_VISIBLE_DEVICES` are operator-host oriented; retarget via env/compose overrides on other machines).
+
+## Exit codes
+
+| Code | When |
+|------|------|
+| `0` | Success (`run` completed without raised exception; `models` all healthy; `index` finished) |
+| `1` | `run` raised / degraded; or `models` had failures |
+| `2` | `check.sh` missing tools |
+
+Note: a graph that ends with `status=failed` still exits `0` if no exception was raised — check the result panel.

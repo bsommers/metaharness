@@ -13,9 +13,14 @@ _FALLBACK = (
 )
 
 
+def _repo_root() -> Path:
+    # agents/lead.py -> metaharness -> src -> <repo>
+    return Path(__file__).resolve().parents[3]
+
+
 def _system_prompt() -> str:
-    p = Path(__file__).resolve().parents[3].parent / "prompts" / "lead-system.md"
-    if not p.exists():  # fall back to repo root layout src/..
+    p = _repo_root() / "prompts" / "lead-system.md"
+    if not p.exists():
         p = Path("prompts/lead-system.md")
     return p.read_text() if p.exists() else _FALLBACK
 

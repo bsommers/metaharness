@@ -45,3 +45,24 @@ def test_default_endpoints_are_loopback(monkeypatch: pytest.MonkeyPatch) -> None
     assert s.lead_base_url.startswith("http://127.0.0.1")
     assert s.worker_base_url.startswith("http://127.0.0.1")
     assert s.qdrant_url.startswith("http://127.0.0.1")
+
+
+def test_tilde_paths_expand(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SANDBOX_ROOT", "~/.metaharness/sandbox-test")
+    monkeypatch.setenv("STATE_DB", "~/.metaharness/state-test.db")
+    s = config.Settings(_env_file=None)  # type: ignore[call-arg]
+
+    assert "~" not in str(s.sandbox_root)
+    assert s.sandbox_root == Path.home() / ".metaharness" / "sandbox-test"
+    assert s.state_db == Path.home() / ".metaharness" / "state-test.db"
+
+
+def test_default_paths_are_under_home(monkeypatch: pytest.MonkeyPatch) -> None:
+    for var in ("SANDBOX_ROOT", "STATE_DB"):
+        monkeypatch.delenv(var, raising=False)
+    s = config.Settings(_env_file=None)  # type: ignore[call-arg]
+
+    home = Path.home().resolve()
+    assert s.sandbox_root.expanduser().resolve().is_relative_to(home)
+    assert s.state_db.expanduser().resolve().is_relative_to(home)
+    assert "/var/lib/" not in str(s.sandbox_root)
