@@ -1,0 +1,40 @@
+"""Central configuration (env-driven, pydantic-settings)."""
+from __future__ import annotations
+
+from pathlib import Path
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
+    # vLLM endpoints
+    lead_base_url: str = "http://127.0.0.1:8000/v1"
+    lead_model: str = "lead"
+    worker_base_url: str = "http://127.0.0.1:8001/v1"
+    worker_model: str = "worker"
+
+    # Knowledge base
+    qdrant_url: str = "http://127.0.0.1:6333"
+    qdrant_collection: str = "metaharness_kb"
+    embed_model: str = "BAAI/bge-m3"
+
+    # Runtime
+    sandbox_root: Path = Path("/var/lib/metaharness/sandbox")
+    max_iterations: int = 5
+    llm_timeout_s: int = 120
+    llm_retries: int = 3
+    network_in_sandbox: bool = False
+    log_level: str = "INFO"
+    state_db: Path = Path.home() / ".metaharness" / "state.db"
+
+
+_settings: Settings | None = None
+
+
+def get_settings() -> Settings:
+    global _settings
+    if _settings is None:
+        _settings = Settings()
+    return _settings

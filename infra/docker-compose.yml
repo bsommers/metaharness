@@ -1,0 +1,101 @@
+# metaharness — vLLM servers on dual AMD GPUs (no cross-GPU TP; different gfx)
+#
+# GPU map (authoritative on this host):
+#   idx 0 = RX 7900 XTX (gfx1100, 24 GB) -> worker
+#   idx 1 = AI PRO R9700 (gfx1201, 32 GB) -> lead
+#
+# MODE B (current, live):  `docker compose -f infra/docker-compose.yml up -d vllm-worker`
+#   Only the worker (GPU 0, :8001) is required. Lead is NOT required.
+#   ollama may keep running on the R9700 (GPU 1).
+# MODE A (full stack):     stop ollama first (`systemctl stop ollama`), then
+#   `docker compose -f infra/docker-compose.yml up -d vllm-lead vllm-worker`
+#   (qdrant is optional: `up -d qdrant`).
+
+name: metaharness
+
+services:
+  vllm-lead:
+    image: rocm/vllm:rocm7.14.1_rdna_ubuntu24.04_py3.14_pytorch_2.11_vllm_0.23.0
+    container_name: mh-lead
+    # MODE A only. R9700 = ROCm idx 1.
+    entrypoint: ["vllm","serve"]
+    # A: first choice model; fallbacks Qwen2.5-Coder-32B-Instruct-GPTQ-Int4 / ibm-granite/granite-4.2-8b
+    command:
+      - "Qwen/Qwen2.5-Coder-32B-Instruct-AWQ"
+      - "--served-model-name"
+      - "lead"
+      - "--port"
+      - "8000"
+      - "--host"
+      - "0.0.0.0"
+      - "--max-model-len"
+      - "32768"
+      - "--gpu-memory-utilization"
+      - "0.85"
+      - "--enforce-eager"   # NOTE: inductor/compile path broken in this image (EngineCore: No CUDA GPUs)
+      - "--enable-auto-tool-choice"
+      - "--tool-call-parser"
+      - "hermes"
+    environment:
+      # NOTE: image ships native gfx1201 kernels (verified via rocminfo); HSA_OVERRIDE not needed
+      - HIP_VISIBLE_DEVICES=1               # R9700 (rocm-smi GPU[1])
+    devices:
+      - /dev/kfd
+      - /dev/dri
+    ports:
+      - "8000:8000"
+    shm_size: "16gb"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8000/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 20
+    restart: unless-stopped
+
+  vllm-worker:
+    image: rocm/vllm:rocm7.14.1_rdna_ubuntu24.04_py3.14_pytorch_2.11_vllm_0.23.0
+    container_name: mh-worker
+    # MODE B + A. 7900 XTX = ROCm idx 0. granite-4.2-3b bf16 fits 24 GB with headroom.
+    entrypoint: ["vllm","serve"]
+    command:
+      - "ibm-granite/granite-4.2-3b"
+      - "--served-model-name"
+      - "worker"
+      - "--port"
+      - "8000"
+      - "--host"
+      - "0.0.0.0"
+      - "--max-model-len"
+      - "8192"                               # MODE B keeps KV small (ollama shares nothing, but stay lean)
+      - "--gpu-memory-utilization"
+      - "0.42"
+      - "--enforce-eager"   # NOTE: inductor/compile path broken in this image (EngineCore: No CUDA GPUs)
+      - "--enable-auto-tool-choice"
+      - "--tool-call-parser"
+      - "granite4"
+      - "--reasoning-parser"
+      - "granite"
+    environment:
+      - HIP_VISIBLE_DEVICES=0               # 7900 XTX (rocm-smi GPU[0])
+    devices:
+      - /dev/kfd
+      - /dev/dri
+    ports:
+      - "8001:8000"
+    shm_size: "8gb"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8000/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 20
+    restart: unless-stopped
+
+  qdrant:
+    # Pinned (was :latest). Tag verified to exist on Docker Hub.
+    image: qdrant/qdrant:v1.13.2
+    container_name: mh-qdrant
+    ports:
+      - "6333:6333"
+    volumes:
+      - ../data/qdrant:/qdrant/storage
+    restart: unless-stopped

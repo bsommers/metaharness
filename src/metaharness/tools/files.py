@@ -1,0 +1,35 @@
+"""File tools restricted to the sandbox root."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from ..config import get_settings
+from .sandbox import task_sandbox_dir
+
+
+def _resolve(path: str) -> Path:
+    root = task_sandbox_dir()
+    p = (root / path).resolve()
+    if root.resolve() not in p.parents and p != root.resolve():
+        raise PermissionError(f"path escapes sandbox: {path}")
+    return p
+
+
+def write_file(path: str, content: str) -> str:
+    p = _resolve(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(content)
+    return f"wrote {len(content)} bytes to {path}"
+
+
+def read_file(path: str) -> str:
+    p = _resolve(path)
+    if not p.is_file():
+        return f"ERROR: no such file: {path}"
+    return p.read_text()[:200_000]
+
+
+def list_files(pattern: str | None = None) -> str:
+    root = task_sandbox_dir()
+    files = sorted(root.rglob(pattern or "*"))
+    return "\n".join(str(f.relative_to(root)) for f in files if f.is_file()) or "(empty sandbox)"

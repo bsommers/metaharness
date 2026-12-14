@@ -1,0 +1,36 @@
+"""Lead Engineer agent: big thinking model on the R9700 (vLLM :8000)."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from langchain_openai import ChatOpenAI
+
+from ..config import get_settings
+
+_FALLBACK = (
+    "You are the Lead Engineer. Plan, write code, and review worker output. "
+    "Delegate execution to the worker agent via tools."
+)
+
+
+def _system_prompt() -> str:
+    p = Path(__file__).resolve().parents[3].parent / "prompts" / "lead-system.md"
+    if not p.exists():  # fall back to repo root layout src/..
+        p = Path("prompts/lead-system.md")
+    return p.read_text() if p.exists() else _FALLBACK
+
+
+def lead_agent(*, temperature: float = 0.2, max_tokens: int | None = 8192) -> ChatOpenAI:
+    s = get_settings()
+    return ChatOpenAI(
+        model=s.lead_model,
+        base_url=s.lead_base_url,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        timeout=s.llm_timeout_s,
+        max_retries=s.llm_retries,
+    )
+
+
+def lead_system_prompt() -> str:
+    return _system_prompt()

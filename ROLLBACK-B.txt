@@ -1,0 +1,36 @@
+# OPTION B ROLLBACK (only needed if I go silent after the ollama restart)
+
+## Symptoms
+pi stops responding; `curl http://127.0.0.1:11434/api/tags` fails or stays loading.
+
+## Fix (2 commands)
+```bash
+sudo cp /etc/systemd/system/ollama.service.d/override.conf.bak-$(ls -t /etc/systemd/system/ollama.service.d/ | grep bak | head -1 | sed 's/.*bak-//;s/\.conf//') \
+      /etc/systemd/system/ollama.service.d/override.conf
+sudo systemctl daemon-reload && sudo systemctl restart ollama
+```
+Simplest equivalent (original config is preserved in this file):
+```bash
+sudo tee /etc/systemd/system/ollama.service.d/override.conf > /dev/null <<'EOF'
+[Service]
+Environment="OLLAMA_SCHED_SPREAD=1 ROCR_VISIBLE_DEVICES=2,1"
+Environment="OLLAMA_HOST=0.0.0.0:11434"
+EOF
+sudo systemctl daemon-reload && sudo systemctl restart ollama
+```
+Then `curl -s http://127.0.0.1:11434/api/tags` must return the model list (~30 s for VRAM reload).
+pi sessions persist: `~/.pi/agent/sessions/` — resume the previous session.
+
+## If rollback also fails (ollama won't load at all)
+```bash
+sudo journalctl -u ollama -n 100 --no-pager   # look for "failed to allocate"/"out of memory"
+rocm-smi                                       # any stray process holding VRAM?
+sudo pkill -9 -f llama-server; sudo systemctl restart ollama
+```
+
+# Current (Option B) pinned config — for reference
+/etc/systemd/system/ollama.service.d/override.conf:
+    [Service]
+    Environment="OLLAMA_SCHED_SPREAD=0 ROCR_VISIBLE_DEVICES=1"
+    Environment="OLLAMA_HOST=0.0.0.0:11434"
+  → model (29.3 GB) loads entirely on AI PRO R9700 (32 GB); XTX (24 GB) free for vLLM worker.

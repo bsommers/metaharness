@@ -1,0 +1,54 @@
+"""Assemble the LangGraph StateGraph."""
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.graph import END, StateGraph
+from langgraph.graph.state import CompiledStateGraph
+
+from ..config import get_settings
+from .nodes import execute, inspect, plan, route_after_inspect
+from .state import AgentState
+
+# Keep connections alive for the process lifetime. SqliteSaver.from_conn_string
+# returns a context manager; exiting it closes the DB and breaks resumes.
+_CHECKPOINT_CONNS: dict[str, sqlite3.Connection] = {}
+
+
+def _sqlite_checkpointer(db_path: Path) -> SqliteSaver:
+    key = str(db_path.resolve())
+    conn = _CHECKPOINT_CONNS.get(key)
+    if conn is None:
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(key, check_same_thread=False)
+        _CHECKPOINT_CONNS[key] = conn
+    return SqliteSaver(conn)
+
+
+def build_graph(task_id: str | None = None) -> CompiledStateGraph:
+    g = StateGraph(AgentState)
+    g.add_node("plan", plan)
+    g.add_node("execute", execute)
+    g.add_node("inspect", inspect)
+
+    g.set_entry_point("plan")
+    g.add_edge("plan", "execute")
+    g.add_edge("execute", "inspect")
+    g.add_conditional_edges("inspect", route_after_inspect, {"execute": "execute", "end": END})
+
+    return g.compile(checkpointer=_sqlite_checkpointer(Path(get_settings().state_db)))
+
+
+def run_task(task: str, *, thread_id: str | None = None, verbose: bool = False) -> dict:
+    """Run a task to completion. `thread_id` enables checkpoint resume."""
+    g = build_graph()
+    cfg = {"configurable": {"thread_id": thread_id or "adhoc"}}
+    final_state: dict = {}
+    for chunk in g.stream({"task": task, "status": "running"}, cfg, stream_mode="values"):
+        if verbose:
+            import json
+            print(json.dumps({k: v for k, v in chunk.items() if k != "messages"}, indent=2, default=str))
+        final_state = chunk
+    return final_state
