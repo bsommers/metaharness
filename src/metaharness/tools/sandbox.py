@@ -34,15 +34,37 @@ def run_shell_sandboxed(cmd: str, timeout_s: int = 60, task_id: str = "adhoc") -
     """
     cwd = task_sandbox_dir(task_id)
     settings = get_settings()
-    env = {**os.environ, "HOME": str(cwd), "XDG_CACHE_HOME": str(cwd / ".cache"),
-           "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
+    env = {
+        **os.environ,
+        "HOME": str(cwd),
+        "XDG_CACHE_HOME": str(cwd / ".cache"),
+        "PATH": _sandbox_path(),
+    }
 
     if shutil.which("bwrap") and not settings.network_in_sandbox and Path(MOUNT_TARGET).is_dir():
-        out, rc = _run(_bwrap_argv(cmd, cwd, env), timeout_s=timeout_s)
+        out, rc = _run(_bwrap_argv(cmd, cwd, env), timeout_s=timeout_s, env=env)
         if "not permitted" not in out.lower() and "unshare" not in out.lower() and rc != 126:
             return out
     out, rc = _run(["/usr/bin/bash", "-c", cmd], cwd=cwd, timeout_s=timeout_s, env=env)
     return out + "\n[sandbox: DEGRADED — plain bash, bwrap unavailable/unprivileged]"
+
+
+def _sandbox_path() -> str:
+    """Keep a lean PATH but retain whatever provides python3/python on this host."""
+    base = ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"]
+    extras: list[str] = []
+    for name in ("python3", "python"):
+        found = shutil.which(name)
+        if found:
+            extras.append(str(Path(found).resolve().parent))
+    # de-dupe, extras first so host interpreters win over missing /usr/bin/python
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for p in extras + base:
+        if p not in seen:
+            seen.add(p)
+            ordered.append(p)
+    return ":".join(ordered)
 
 
 def _bwrap_argv(cmd: str, cwd: Path, env: dict) -> list[str]:
@@ -51,7 +73,7 @@ def _bwrap_argv(cmd: str, cwd: Path, env: dict) -> list[str]:
     #   - --dev /dev           (so /dev/null & /dev/zero are usable, unshared)
     #   - workdir over an EXISTING target path (/mnt); bwrap cannot mkdir fresh
     #     mountpoints on the read-only ro-bind root
-    return [
+    argv = [
         "bwrap",
         "--unshare-net", "--unshare-pid", "--unshare-uts", "--unshare-ipc",
         "--die-with-parent",
@@ -62,8 +84,12 @@ def _bwrap_argv(cmd: str, cwd: Path, env: dict) -> list[str]:
         "--tmpfs", "/var/tmp",
         "--proc", "/proc",
         "--chdir", MOUNT_TARGET,
-        "--", "/usr/bin/bash", "-c", cmd,
     ]
+    for k, v in env.items():
+        if k in ("PATH", "HOME", "XDG_CACHE_HOME", "LANG", "LC_ALL"):
+            argv.extend(["--setenv", k, str(v)])
+    argv.extend(["--", "/usr/bin/bash", "-c", cmd])
+    return argv
 
 
 def _run(argv: list[str], *, timeout_s: int, cwd: Path | None = None, env: dict | None = None) -> tuple[str, int]:

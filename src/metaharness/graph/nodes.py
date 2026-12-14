@@ -37,8 +37,9 @@ def _tool_specs() -> dict[str, str]:
 def _action_block() -> str:
     return (
         "\n\nRespond with EXACTLY ONE action as a JSON object in a ```json block, "
-        "e.g. {\"tool\": \"run_shell\", \"args\": {\"cmd\": \"python sum.py\"}}. "
-        "Available tools: " + json.dumps(_tool_specs(), indent=0)
+        "e.g. {\"tool\": \"run_shell\", \"args\": {\"cmd\": \"python3 sum.py\"}}. "
+        "Prefer python3 over python. Available tools: "
+        + json.dumps(_tool_specs(), indent=0)
     )
 
 
@@ -90,7 +91,20 @@ def _parse_steps(text: str) -> list[str] | None:
             obj = obj.get("steps")
         if isinstance(obj, list) and obj and all(isinstance(x, str) for x in obj):
             return [x.strip() for x in obj if x.strip()] or None
-    return None
+
+    # Numbered markdown sections → one step per section (not every line).
+    sections = re.split(r"(?m)(?=^\s*\d+[.)]\s+)", text.strip())
+    steps = []
+    for sec in sections:
+        sec = sec.strip()
+        if not sec or not re.match(r"^\d+[.)]\s+", sec):
+            continue
+        # Drop fenced code noise; keep the imperative gist.
+        body = re.sub(r"```.*?```", " ", sec, flags=re.DOTALL)
+        body = re.sub(r"\s+", " ", body).strip()
+        if body:
+            steps.append(body[:500])
+    return steps or None
 
 
 def _parse_verdict(text: str) -> str:
@@ -109,21 +123,41 @@ def plan(state: AgentState) -> dict:
     task = state.get("task", "")
     resp = lead_agent().invoke([
         SystemMessage(content=lead_system_prompt()),
-        HumanMessage(content=f"Task: {task}\n\nProduce an ordered plan of 1-5 concrete steps."),
+        HumanMessage(content=(
+            f"Task: {task}\n\n"
+            "Produce an ordered plan of 1-5 concrete executable steps. "
+            'Prefer a JSON object: {"steps": ["...", "..."]}. '
+            "Each step must name the tool action (write_file / run_shell / …) "
+            "and use python3 (not python) for any interpreter."
+        )),
     ])
-    # Heuristic step split; Phase 4 upgrades to structured output.
     text = resp.content if hasattr(resp, "content") else str(resp)
     steps = _parse_steps(text) or [ln.strip("- •\t ") for ln in text.splitlines() if ln.strip("- •\t ")]
     steps = steps or [text.strip()]
     log.info("plan: %d steps", len(steps))
-    return {"plan": steps, "current_step": 0, "status": "running", "iterations": 0}
+    return {
+        "plan": steps,
+        "current_step": 0,
+        "status": "running",
+        "iterations": 0,
+        "step_result": "",
+        "final_answer": "",
+    }
+
+
+def _task_id(config: RunnableConfig) -> str:
+    return str((config.get("configurable") or {}).get("thread_id") or "adhoc")
 
 
 # ------------------------------------------------------------- execute (worker)
-def execute(state: AgentState) -> dict:
+def execute(state: AgentState, config: RunnableConfig) -> dict:
     step = state["plan"][state["current_step"]]
+    task_id = _task_id(config)
     resp = worker_agent().invoke([
-        SystemMessage(content="You are a fast execution worker. Do exactly the step given."),
+        SystemMessage(content=(
+            "You are a fast execution worker. Do exactly the step given. "
+            "Use python3 (never python) for interpreters."
+        )),
         HumanMessage(content=f"Step: {step}{_action_block()}"),
     ])
     text = resp.content if hasattr(resp, "content") else str(resp)
@@ -136,13 +170,15 @@ def execute(state: AgentState) -> dict:
             tool = act.tool.value
             if tool == "run_shell":
                 from ..tools.sandbox import run_shell_sandboxed
-                result = run_shell_sandboxed(args["cmd"], args.get("timeout_s", 60))
+                result = run_shell_sandboxed(
+                    args["cmd"], args.get("timeout_s", 60), task_id=task_id
+                )
             elif tool == "write_file":
-                result = files.write_file(**args)
+                result = files.write_file(**args, task_id=task_id)
             elif tool == "read_file":
-                result = files.read_file(**args)
+                result = files.read_file(**args, task_id=task_id)
             elif tool == "list_files":
-                result = files.list_files(**args)
+                result = files.list_files(**args, task_id=task_id)
             elif tool == "search_knowledge":
                 result = knowledge.search(**args)
         except Exception as exc:  # noqa: BLE001 — report to lead, don't crash graph
@@ -163,7 +199,9 @@ def inspect(state: AgentState) -> dict:
             "Reply with ONE word on the first line: DONE (all goals reached), "
             "RETRY (same step again, include fix guidance), "
             "NEXT (advance step), or FAILED (unrecoverable). "
-            "Then a short justification."
+            "Then a short justification. "
+            "DONE only if EVERY task goal is evidenced in worker output "
+            "(e.g. a script that must run must show the printed result, not just a write)."
         )),
         HumanMessage(content=(
             f"Task: {state.get('task', '')}\n"

@@ -122,8 +122,8 @@ def test_plan_execute_inspect_done(offline: dict[str, Any]) -> None:
     assert final["current_step"] == 1
     assert final["iterations"] == 2
 
-    # Real file tool wrote into the tmp sandbox, not the host.
-    sandbox_file = offline["settings"].sandbox_root / "adhoc" / "greeting.txt"
+    # Real file tool wrote into the thread sandbox, not the host.
+    sandbox_file = offline["settings"].sandbox_root / "e2e-offline" / "greeting.txt"
     assert sandbox_file.read_text() == "hello offline"
 
     # Lead saw the worker's read-back output before issuing the final verdict.

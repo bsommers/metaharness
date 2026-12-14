@@ -58,14 +58,18 @@ def test_parse_action_raw_json():
 def test_list_files_dispatch(monkeypatch):
     _stub(monkeypatch, "worker_agent", FakeResp('{"tool": "list_files", "args": {"pattern": "*.py"}}'))
     seen = {}
-    monkeypatch.setattr(nodes.files, "list_files", lambda pattern=None: seen.setdefault("p", pattern) or "x")
-    out = nodes.execute({"plan": ["s"], "current_step": 0})
+    monkeypatch.setattr(
+        nodes.files,
+        "list_files",
+        lambda pattern=None, task_id="adhoc": seen.setdefault("p", pattern) or "x",
+    )
+    out = nodes.execute({"plan": ["s"], "current_step": 0}, {})
     assert seen["p"] == "*.py" and out["step_result"] == "*.py"
 
 
 def test_unknown_tool_reports_error(monkeypatch):
     _stub(monkeypatch, "worker_agent", FakeResp('{"tool": "nope", "args": {}}'))
-    out = nodes.execute({"plan": ["s"], "current_step": 0})
+    out = nodes.execute({"plan": ["s"], "current_step": 0}, {})
     assert out["step_result"].startswith("ERROR")
 
 

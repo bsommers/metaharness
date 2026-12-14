@@ -85,13 +85,13 @@ def run_graph(task: str, thread_id: str = "t") -> dict[str, Any]:
 
 # ------------------------------------------------------------ (a) tool crashes
 def test_tool_exception_becomes_error_string(monkeypatch: pytest.MonkeyPatch, settings: Settings):
-    def boom(path: str) -> str:
+    def boom(path: str, task_id: str = "adhoc") -> str:
         raise RuntimeError("disk on fire")
 
     monkeypatch.setattr(nodes.files, "read_file", boom)
     _script_worker(monkeypatch, _action("read_file", path="x.txt"))
 
-    out = nodes.execute({"plan": ["s"], "current_step": 0})
+    out = nodes.execute({"plan": ["s"], "current_step": 0}, {})
 
     assert out["step_result"] == "ERROR: disk on fire"
 
@@ -103,7 +103,7 @@ def test_sandbox_escape_is_reported_not_raised(
     settings.sandbox_root.mkdir(parents=True, exist_ok=True)
     _script_worker(monkeypatch, _action("read_file", path="../secret.txt"))
 
-    out = nodes.execute({"plan": ["s"], "current_step": 0})
+    out = nodes.execute({"plan": ["s"], "current_step": 0}, {})
 
     assert out["step_result"].startswith("ERROR: path escapes sandbox")
 

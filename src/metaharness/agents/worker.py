@@ -16,6 +16,7 @@ def worker_agent(*, temperature: float = 0.0) -> ChatOpenAI:
     return ChatOpenAI(
         model=s.worker_model,
         base_url=s.worker_base_url,
+        api_key=s.openai_api_key,
         temperature=temperature,
         max_tokens=2048,  # workers emit short tool calls / results
         timeout=s.llm_timeout_s,

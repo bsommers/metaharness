@@ -9,11 +9,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
-    # vLLM endpoints
+    # vLLM / OpenAI-compatible endpoints (local servers ignore the key)
     lead_base_url: str = "http://127.0.0.1:8000/v1"
     lead_model: str = "lead"
     worker_base_url: str = "http://127.0.0.1:8001/v1"
     worker_model: str = "worker"
+    openai_api_key: str = "local"
 
     # Knowledge base
     qdrant_url: str = "http://127.0.0.1:6333"
