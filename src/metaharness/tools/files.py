@@ -11,7 +11,10 @@ def _resolve(path: str, task_id: str = "adhoc") -> Path:
     root = task_sandbox_dir(task_id)
     p = (root / path).resolve()
     if root.resolve() not in p.parents and p != root.resolve():
-        raise PermissionError(f"path escapes sandbox: {path}")
+        raise PermissionError(
+            f"path escapes sandbox: {path} (use a relative path such as "
+            f"'{Path(path).name or 'file.txt'}')"
+        )
     return p
 
 

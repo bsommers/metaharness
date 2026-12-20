@@ -204,6 +204,36 @@ def test_run_command_reports_backend_failure(monkeypatch: pytest.MonkeyPatch, se
     assert "vLLM unreachable" in result.output
 
 
+def test_retry_feedback_reaches_worker(monkeypatch: pytest.MonkeyPatch, settings: Settings):
+    prompts: list[str] = []
+    replies = [
+        _action("write_file", path="/abs.py", content="x"),
+        _action("write_file", path="abs.py", content="x"),
+    ]
+
+    def worker_respond(messages: list[Any]) -> str:
+        prompts.append(messages[-1].content)
+        return replies.pop(0)
+
+    verdicts = ["RETRY use a relative path", "DONE written"]
+
+    def lead_respond(messages: list[Any]) -> str:
+        if "ordered plan" in messages[-1].content:
+            return '{"steps": ["write abs.py"]}'
+        return verdicts.pop(0)
+
+    monkeypatch.setattr(nodes, "worker_agent_with_tools", lambda **kw: Agent(worker_respond))
+    monkeypatch.setattr(nodes, "lead_agent", lambda **kw: Agent(lead_respond))
+
+    final = run_graph("write a file", thread_id="resil-feedback")
+
+    assert final["status"] == "done"
+    assert "Reviewer feedback" not in prompts[0]
+    assert "use a relative path" in prompts[1]
+    assert "path escapes sandbox: /abs.py" in prompts[1]
+    assert (settings.sandbox_root / "resil-feedback" / "abs.py").read_text() == "x"
+
+
 # --------------------------------------- (d) worker down + checkpoint resume
 def test_worker_unreachable_becomes_error_string(
     monkeypatch: pytest.MonkeyPatch, settings: Settings

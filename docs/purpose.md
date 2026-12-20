@@ -37,7 +37,7 @@ Running useful coding agents against frontier APIs means sending prompts, code, 
 - [x] Offline gate (`infra/scripts/check.sh`) passes
 - [x] Live Mode B can write, run, and report a trivial Python task
 - [x] Config defaults avoid host-specific absolute paths and committed secrets
-- [ ] Mode A lead container cutover documented and verified on the operator host
+- [x] Mode A lead container cutover documented and verified on the operator host
 - [x] Native Granite `tool_calls` wired as the primary worker path (`worker_agent_with_tools`)
 
 ## Trade-offs Made

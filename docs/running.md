@@ -97,6 +97,8 @@ docker compose -f infra/docker-compose.yml up -d vllm-lead vllm-worker
 ./infra/scripts/wait-for-vllm.sh 8001
 ```
 
+Then set `LEAD_BASE_URL=http://127.0.0.1:8000/v1` and `LEAD_MODEL=lead` in `.env`. The first start downloads about 19 GB of AWQ weights into the host HuggingFace cache (`HF_CACHE_DIR`, default `~/.cache/huggingface`); later starts load in about 25 s.
+
 ### Optional Qdrant
 
 ```bash

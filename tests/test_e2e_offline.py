@@ -171,5 +171,9 @@ def test_sum_1_to_10_offline_coding_task(offline: dict[str, Any]) -> None:
     sandbox = offline["settings"].sandbox_root / "e2e-sum-1-10"
     assert (sandbox / "sum.py").read_text() == sum_src
     # Shell ran in the sandbox; inspect saw the printed sum.
-    assert "55" in offline["lead_log"][-1][-1].content
+    last_inspect = offline["lead_log"][-1][-1].content
+    assert "55" in last_inspect
+    # Final review also sees the accepted write step, not just the last output.
+    assert "Accepted steps so far" in last_inspect
+    assert "wrote" in last_inspect and "sum.py" in last_inspect
     assert final["iterations"] == 2

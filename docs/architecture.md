@@ -188,7 +188,8 @@ graph TD
 
 ## Known Limitations
 
-- Mode A lead cutover requires freeing GPU 1 (e.g. stop ollama) — host policy, not automated.
+- Mode A lead (Qwen2.5-Coder-32B-AWQ, eager, `--gpu-memory-utilization 0.90`) needs GPU 1 free of other VRAM users; an idle Ollama with no loaded model is fine, a loaded one is not. Measured single-stream decode is about 14 tok/s (worker about 100 tok/s).
+- The lead's `hermes` tool parser does not parse Qwen2.5-Coder's `<tools>` JSON, so lead `tool_calls` stay empty. The graph only uses the lead for text plans and verdicts, so this does not affect runs.
 - `execute` invokes `worker_agent_with_tools()` (native `tool_calls` primary); JSON action blocks remain a text fallback via `resolve_action`.
 - Sandbox degrades to plain bash if `bwrap` / unprivileged namespaces are unavailable.
 - Hardware table in older README/spec text describes one verified host; treat `.env` as authoritative.

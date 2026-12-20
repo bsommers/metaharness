@@ -7,7 +7,7 @@ Build a production-grade, air-gapped local multi-agent LLM harness on dual AMD G
 ## Phases
 
 - [x] **Phase 0: Preflight & Hardware Binding** - Confirm ROCm devices, microarchitecture IDs, permissions, docker daemon, and RAM budget.
-- [ ] **Phase 1: Inference Layer Deployment** - Launch pinned vLLM containers on dual GPUs with `--enforce-eager` and tool-call parsers.
+- [x] **Phase 1: Inference Layer Deployment** - Launch pinned vLLM containers on dual GPUs with `--enforce-eager` and tool-call parsers.
 - [x] **Phase 2: Knowledge Base Tier** - Stand up Qdrant container, CPU SentenceTransformer embedder, and directory indexer.
 - [x] **Phase 3: Agent Tooling & Structured Output** - Upgrade agent nodes to native tool calling, Pydantic schemas, and knowledge retrieval.
 - [x] **Phase 4: Quality, E2E Verification & Resiliency** - Execute full offline coding task test, container failure injection, and static typing/linting.
@@ -44,7 +44,7 @@ Plans:
 
 Plans:
 - [x] 01-01: Deploy worker vLLM container on GPU 0 and verify health and tool-calling (Option B phase).
-- [ ] 01-02: Deploy lead vLLM container on GPU 1 and benchmark inference throughput on dual cards (Option A swap).
+- [x] 01-02: Deploy lead vLLM container on GPU 1 and benchmark inference throughput on dual cards (Option A swap).
 
 ---
 
@@ -120,7 +120,7 @@ Phases execute in numeric order: 0 → 1 → 2 → 3 → 4 → 5
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 0. Preflight & Hardware Binding | 1/1 | Complete | 2026-09-11 |
-| 1. Inference Layer Deployment | 1/2 | Partial (worker live; lead Mode A deferred) | 2026-12-13 |
+| 1. Inference Layer Deployment | 2/2 | Complete (Mode A live) | 2026-12-19 |
 | 2. Knowledge Base Tier | 1/1 | Complete | 2026-12-15 |
 | 3. Agent Tooling & Structured Output | 2/2 | Complete | 2026-12-16 |
 | 4. Quality, E2E Verification & Resiliency | 2/2 | Complete | 2026-12-16 |

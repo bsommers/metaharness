@@ -213,7 +213,9 @@ def plan(state: AgentState) -> dict:
             "Produce an ordered plan of 1-5 concrete executable steps. "
             'Prefer a JSON object: {"steps": ["...", "..."]}. '
             "Each step must name the tool action (write_file / run_shell / …) "
-            "and use python3 (not python) for any interpreter."
+            "and use python3 (not python) for any interpreter. "
+            "File paths are relative to the sandbox working directory "
+            "(e.g. sum.py, never /sum.py or /path/to/sum.py)."
         )),
     ])
     text = _message_text(resp)
@@ -229,6 +231,8 @@ def plan(state: AgentState) -> dict:
         "iterations": 0,
         "step_result": "",
         "final_answer": "",
+        "feedback": "",
+        "history": [],
     }
 
 
@@ -258,12 +262,20 @@ def _message_text(resp: object) -> str:
 def execute(state: AgentState, config: RunnableConfig) -> dict:
     step = state["plan"][state["current_step"]]
     task_id = _task_id(config)
+    prompt = f"Step: {step}"
+    feedback = state.get("feedback", "")
+    if feedback:
+        prompt += (
+            "\n\nYour previous attempt at this step was rejected.\n"
+            f"Previous output:\n{state.get('step_result', '')[:2000]}\n"
+            f"Reviewer feedback:\n{feedback[:2000]}"
+        )
     # Primary path: model-native tool_calls via bind_tools; JSON text is fallback.
     try:
         resp = worker_agent_with_tools().invoke(
             [
                 SystemMessage(content=worker_system_prompt()),
-                HumanMessage(content=f"Step: {step}{_action_block()}"),
+                HumanMessage(content=prompt + _action_block()),
             ]
         )
     except Exception as exc:  # noqa: BLE001 — worker/vLLM down must not crash the graph
@@ -307,25 +319,30 @@ def inspect(state: AgentState) -> dict:
     iterations = state.get("iterations", 0)
     last_step, n = state["current_step"], len(state["plan"])
     result = state.get("step_result", "")
+    history = list(state.get("history") or [])
+    done_steps = "\n".join(history) or "(none yet)"
     resp = lead_agent().invoke([
         SystemMessage(content=(
-            "You are the Lead Engineer reviewing a worker step. Decide verdict. "
-            "Reply with ONE word on the first line: DONE (all goals reached), "
-            "RETRY (same step again, include fix guidance), "
-            "NEXT (advance step), or FAILED (unrecoverable). "
-            "Then a short justification. "
-            "DONE only if EVERY task goal is evidenced in worker output "
-            "(e.g. a script that must run must show the printed result, not just a write)."
+            "You are the Lead Engineer reviewing ONE worker step of a multi-step plan. "
+            "Judge only whether THIS step achieved what it says; earlier steps are listed "
+            "as already accepted. Reply with ONE word on the first line: "
+            "NEXT (this step succeeded and later steps remain), "
+            "DONE (this step succeeded and, together with the accepted steps, EVERY task "
+            "goal is evidenced, e.g. a script that must run shows its printed result), "
+            "RETRY (this step failed or is incomplete; give concrete fix guidance), "
+            "or FAILED (unrecoverable). Then a short justification."
         )),
         HumanMessage(content=(
             f"Task: {state.get('task', '')}\n"
-            f"Step {last_step + 1}/{n}: {state['plan'][last_step]}\n"
+            f"Accepted steps so far:\n{done_steps}\n\n"
+            f"Current step {last_step + 1}/{n}: {state['plan'][last_step]}\n"
             f"Worker output:\n{result[:8000]}\n"
         )),
     ])
     text = _message_text(resp)
     verdict: InspectVerdict = _parse_verdict(text)  # type: ignore[assignment]
     next_iter = iterations + 1
+    accepted = history + [f"{last_step + 1}. {state['plan'][last_step]} -> {result[:500]}"]
 
     if iterations >= s.max_iterations:
         return {"status": "failed", "final_answer": f"iteration budget exhausted\n{text}"}
@@ -338,7 +355,12 @@ def inspect(state: AgentState) -> dict:
                 "final_answer": f"iteration budget exhausted\n{text}",
                 "iterations": next_iter,
             }
-        return {"current_step": last_step + 1, "iterations": next_iter}
+        return {
+            "current_step": last_step + 1,
+            "iterations": next_iter,
+            "feedback": "",
+            "history": accepted,
+        }
     if verdict == "NEXT":  # last step, treat as done with caveats
         return {"status": "done", "final_answer": text, "iterations": next_iter}
     if verdict == "RETRY":
@@ -348,7 +370,7 @@ def inspect(state: AgentState) -> dict:
                 "final_answer": f"iteration budget exhausted\n{text}",
                 "iterations": next_iter,
             }
-        return {"iterations": next_iter}  # same step, feedback in context
+        return {"iterations": next_iter, "feedback": text}  # same step, guidance to worker
     return {"status": "failed", "final_answer": text, "iterations": next_iter}
 
 

@@ -9,7 +9,7 @@ Rules:
   (`run_shell`, `write_file`, `read_file`, `list_files`, `search_knowledge`).
 - If you cannot emit tool_calls, respond with exactly one JSON action block:
   `{"tool": "...", "args": {...}}` in a ```json fence.
-- Use the sandbox. All file paths are relative to your working directory.
+- Use the sandbox. All file paths are relative to your working directory (`sum.py`, not `/sum.py`).
 - Prefer `python3` over `python` for any interpreter.
 - Report **verbatim** outputs and exit codes. Never summarize away errors.
 - If a tool fails, report the error — the Lead decides the next step.

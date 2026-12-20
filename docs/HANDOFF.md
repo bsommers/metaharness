@@ -1,10 +1,10 @@
 ---
-status: IN PROGRESS — Phase 4 complete; next Phase 5 or Mode A
+status: IN PROGRESS — Mode A live (Phase 1 complete); next Phase 5
 next: `bash infra/scripts/check.sh`
 depends: []
 ---
 
-# HANDOFF — metaharness — 2026-12-16
+# HANDOFF — metaharness — 2026-12-19
 
 Read and verify [CHECKPOINT.md](CHECKPOINT.md) first (zero-context).
 
@@ -15,21 +15,22 @@ cd /path/to/metaharness
 git status -sb
 bash infra/scripts/check.sh
 docker ps --filter name=mh-
-.venv/bin/metaharness status
+.venv/bin/metaharness models
 ```
 
 ## Decisions (user words)
 
-- Continue from checkpoint = do recommended next = Phase 4 quality/E2E/resiliency.
+- "commit and push; then Phase 4 Mode A" → slice pushed, Mode A lead cut over and verified.
 
 ## Dead ends
 
-- Do not rely on empty OpenAI `tool_calls` from this vLLM+granite4 setup; Granite XML in content is expected and parsed.
-- Worker down mid-task must degrade (`ERROR: worker unavailable`), not crash; resume via same `--thread` / `run_task(resume=True)`.
+- Do not rely on empty OpenAI `tool_calls` from vLLM (worker granite4 or lead hermes); the worker path parses Granite XML in content.
+- `--gpu-memory-utilization 0.85` is too low for a 32k lead context; use 0.90.
 
 ## Background / live
 
-- `mh-worker` `:8001`, `mh-qdrant` `:6333` + `metaharness_kb`, lead Ollama `:11434` (Mode B).
+- `mh-lead` `:8000` (GPU 1), `mh-worker` `:8001` (GPU 0), `mh-qdrant` `:6333` + `metaharness_kb`.
+- `.env` points LEAD_* at `:8000` / `lead` (Mode A). Ollama is idle but still running.
 
 ## Exact next command
 
@@ -37,4 +38,4 @@ docker ps --filter name=mh-
 bash infra/scripts/check.sh
 ```
 
-Then: **Phase 5**, commit/push if asked, or Mode A.
+Then: **Phase 5**.

@@ -7,9 +7,10 @@
 # MODE B (current, live):  `docker compose -f infra/docker-compose.yml up -d vllm-worker`
 #   Only the worker (GPU 0, :8001) is required. Lead is NOT required.
 #   ollama may keep running on the R9700 (GPU 1).
-# MODE A (full stack):     stop ollama first (`systemctl stop ollama`), then
+# MODE A (full stack):     GPU 1 must have no other VRAM users. An idle ollama
+#   (no model loaded) is fine; otherwise `systemctl stop ollama`. Then
 #   `docker compose -f infra/docker-compose.yml up -d vllm-lead vllm-worker`
-#   (qdrant is optional: `up -d qdrant`).
+#   (qdrant is optional: `up -d qdrant`) and point LEAD_* in .env at :8000 / `lead`.
 
 name: metaharness
 
@@ -31,7 +32,7 @@ services:
       - "--max-model-len"
       - "32768"
       - "--gpu-memory-utilization"
-      - "0.85"
+      - "0.90"                               # 0.85 left 7.98 GiB KV; 32k ctx needs 8.0 GiB
       - "--enforce-eager"   # NOTE: inductor/compile path broken in this image (EngineCore: No CUDA GPUs)
       - "--enable-auto-tool-choice"
       - "--tool-call-parser"
@@ -42,6 +43,9 @@ services:
     devices:
       - /dev/kfd
       - /dev/dri
+    volumes:
+      # Reuse host HF cache so recreating the container does not re-pull ~19 GB.
+      - ${HF_CACHE_DIR:-${HOME}/.cache/huggingface}:/root/.cache/huggingface
     ports:
       - "8000:8000"
     shm_size: "16gb"
