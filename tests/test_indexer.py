@@ -74,7 +74,9 @@ def test_index_path_mocked(tmp_path, monkeypatch):
     monkeypatch.setattr(indexer, "embedding_dim", lambda: 8)
     monkeypatch.setattr(indexer, "embed", lambda ts: [[0.1] * 8 for _ in ts])
     assert indexer.index_path(tmp_path) == 1
-    assert calls["cfg"]["size"] == 8
+    cfg = calls["cfg"]
+    size = cfg["size"] if isinstance(cfg, dict) else cfg.size
+    assert size == 8
     assert len(calls["pts"]) == 1
 
 

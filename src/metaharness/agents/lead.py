@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from langchain_openai import ChatOpenAI
+from pydantic import SecretStr
 
 from ..config import get_settings
 
@@ -30,9 +31,9 @@ def lead_agent(*, temperature: float = 0.2, max_tokens: int | None = 8192) -> Ch
     return ChatOpenAI(
         model=s.lead_model,
         base_url=s.lead_base_url,
-        api_key=s.openai_api_key,
+        api_key=SecretStr(s.openai_api_key),
         temperature=temperature,
-        max_tokens=max_tokens,
+        max_completion_tokens=max_tokens,
         timeout=s.llm_timeout_s,
         max_retries=s.llm_retries,
     )

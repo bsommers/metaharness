@@ -36,7 +36,21 @@ bash infra/scripts/check.sh      # quiet
 bash infra/scripts/check.sh -v   # show tool output
 ```
 
-Covers `ruff check` on `src`/`tests`, gated `ruff format --check`, and offline pytest.
+Covers `ruff check` on `src`/`tests`, gated `ruff format --check`, `mypy` on `src/metaharness`, and offline pytest (including sum-1..10 E2E and worker-down resume cases).
+
+---
+
+## Cold start (under 15 minutes)
+
+Typical Mode B path on a machine that already has the ROCm vLLM image cached:
+
+1. `python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'` (~2–5 min first time)
+2. `docker compose -f infra/docker-compose.yml up -d vllm-worker qdrant`
+3. `./infra/scripts/wait-for-vllm.sh 8001` then `.venv/bin/metaharness models`
+4. Optional: `.venv/bin/metaharness index prompts/`
+5. `.venv/bin/metaharness run "…" --thread demo --budget 8`
+
+Offline-only validation (no GPUs): `bash infra/scripts/check.sh`.
 
 ---
 
@@ -85,7 +99,7 @@ ARG_MODELS[ToolName.my_tool] = MyToolArgs
 
 **2. Implement the function** under `src/metaharness/tools/` and call it from `execute` in `nodes.py` (same pattern as `run_shell` / `write_file`).
 
-**3. Document** the tool in `_tool_specs()` so JSON-fallback workers see it.
+**3. Document** the tool in `_tool_specs()` (JSON fallback prompt) — native schemas come from `ARG_MODELS` via `worker_tools()`.
 
 **4. Test** with a stubbed worker in `tests/test_e2e_offline.py` or a focused unit test — keep offline.
 

@@ -58,7 +58,7 @@ def _script_lead(monkeypatch: pytest.MonkeyPatch, verdict: str) -> None:
 
 
 def _script_worker(monkeypatch: pytest.MonkeyPatch, reply: str) -> None:
-    monkeypatch.setattr(nodes, "worker_agent", lambda **kw: Agent(lambda m: reply))
+    monkeypatch.setattr(nodes, "worker_agent_with_tools", lambda **kw: Agent(lambda m: reply))
 
 
 def run_graph(task: str, thread_id: str = "t") -> dict[str, Any]:
@@ -202,3 +202,111 @@ def test_run_command_reports_backend_failure(monkeypatch: pytest.MonkeyPatch, se
 
     assert result.exit_code == 1
     assert "vLLM unreachable" in result.output
+
+
+# --------------------------------------- (d) worker down + checkpoint resume
+def test_worker_unreachable_becomes_error_string(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings
+):
+    def boom(**kw: Any) -> Agent:
+        raise ConnectionError("vLLM worker stopped")
+
+    monkeypatch.setattr(nodes, "worker_agent_with_tools", boom)
+
+    out = nodes.execute({"plan": ["run something"], "current_step": 0}, {})
+
+    assert out["status"] == "degraded"
+    assert "worker unavailable" in out["step_result"]
+    assert "ConnectionError" in out["step_result"]
+
+
+def test_worker_down_then_recover_completes(monkeypatch: pytest.MonkeyPatch, settings: Settings):
+    """QA-05 graceful degradation: first invoke fails, RETRY, then succeeds."""
+    calls = {"n": 0}
+
+    class FlakyWorker:
+        def invoke(self, messages: list[Any]) -> Msg:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise ConnectionError("container stopped mid-task")
+            return Msg(_action("list_files", pattern="*.none"))
+
+    monkeypatch.setattr(nodes, "worker_agent_with_tools", lambda **kw: FlakyWorker())
+    _script_lead(monkeypatch, "RETRY wait for worker")
+
+    # Override lead so second inspect says DONE after recovery.
+    verdicts = ["RETRY wait for worker", "DONE recovered"]
+
+    def respond(messages: list[Any]) -> str:
+        if "ordered plan" in messages[-1].content:
+            return '{"steps": ["only step"]}'
+        return verdicts.pop(0)
+
+    monkeypatch.setattr(nodes, "lead_agent", lambda **kw: Agent(respond))
+
+    final = run_graph("survive worker bounce", thread_id="resil-worker-bounce")
+
+    assert final["status"] == "done"
+    assert calls["n"] == 2
+    assert "DONE" in final["final_answer"]
+
+
+def test_checkpoint_resume_after_interrupt(monkeypatch: pytest.MonkeyPatch, settings: Settings):
+    """QA-05: interrupt after first inspect, then resume from SQLite checkpoint."""
+    from langgraph.graph import END, StateGraph
+
+    from metaharness.graph.builder import _sqlite_checkpointer
+    from metaharness.graph.state import AgentState
+
+    worker_queue = [
+        _action("write_file", path="a.txt", content="one"),
+        _action("write_file", path="b.txt", content="two"),
+    ]
+    verdicts = ["NEXT advance", "DONE both steps"]
+
+    def lead_respond(messages: list[Any]) -> str:
+        if "ordered plan" in messages[-1].content:
+            return '{"steps": ["write a", "write b"]}'
+        return verdicts.pop(0)
+
+    def worker_respond(messages: list[Any]) -> str:
+        return worker_queue.pop(0)
+
+    monkeypatch.setattr(nodes, "lead_agent", lambda **kw: Agent(lead_respond))
+    monkeypatch.setattr(nodes, "worker_agent_with_tools", lambda **kw: Agent(worker_respond))
+
+    g = StateGraph(AgentState)
+    g.add_node("plan", nodes.plan)
+    g.add_node("execute", nodes.execute)
+    g.add_node("inspect", nodes.inspect)
+    g.set_entry_point("plan")
+    g.add_edge("plan", "execute")
+    g.add_edge("execute", "inspect")
+    g.add_conditional_edges(
+        "inspect", nodes.route_after_inspect, {"execute": "execute", "end": END}
+    )
+    app = g.compile(checkpointer=_sqlite_checkpointer(settings.state_db))
+    cfg = {"configurable": {"thread_id": "resil-resume"}}
+
+    mid: dict[str, Any] | None = None
+    for chunk in app.stream(
+        {"task": "two writes", "status": "running"},
+        cfg,
+        stream_mode="values",
+        interrupt_after=["inspect"],
+    ):
+        mid = chunk
+
+    assert mid is not None
+    assert mid.get("current_step") == 1
+    assert mid.get("status") not in ("done", "failed")
+    assert (settings.sandbox_root / "resil-resume" / "a.txt").read_text() == "one"
+    assert not (settings.sandbox_root / "resil-resume" / "b.txt").exists()
+
+    final: dict[str, Any] | None = None
+    for chunk in app.stream(None, cfg, stream_mode="values"):
+        final = chunk
+
+    assert final is not None
+    assert final["status"] == "done"
+    assert (settings.sandbox_root / "resil-resume" / "b.txt").read_text() == "two"

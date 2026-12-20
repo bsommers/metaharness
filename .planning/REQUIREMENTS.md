@@ -47,9 +47,9 @@
 - [x] **QA-01**: Unit tests verify graph routing logic, state transitions, inspection verdicts, and action parser with stubbed LLM invocations.
 - [x] **QA-02**: Sandbox unit tests verify command execution and assert that directory traversal attacks raise `PermissionError`.
 - [x] **QA-03**: Indexer unit tests verify text chunking boundaries and overlap handling.
-- [ ] **QA-04**: End-to-end integration test runs an offline coding task ("write python script to sum 1..10, execute it, report result") with zero external network egress.
-- [ ] **QA-05**: Failure injection test validates graceful degradation and state recovery when worker container is stopped mid-task.
-- [ ] **QA-06**: Codebase passes static linting (`ruff check`) and strict type checks (`mypy`).
+- [x] **QA-04**: End-to-end integration test runs an offline coding task ("write python script to sum 1..10, execute it, report result") with zero external network egress.
+- [x] **QA-05**: Failure injection test validates graceful degradation and state recovery when worker container is stopped mid-task.
+- [x] **QA-06**: Codebase passes static linting (`ruff check`) and strict type checks (`mypy`).
 
 ## v2 Requirements
 
@@ -99,9 +99,9 @@
 | QA-01 | Phase 3 (Harness Core) | Complete |
 | QA-02 | Phase 3 (Harness Core) | Complete |
 | QA-03 | Phase 3 (Harness Core) | Complete |
-| QA-04 | Phase 4 (E2E & Hardening) | Pending |
-| QA-05 | Phase 4 (E2E & Hardening) | Pending |
-| QA-06 | Phase 4 (E2E & Hardening) | Pending |
+| QA-04 | Phase 4 (E2E & Hardening) | Complete |
+| QA-05 | Phase 4 (E2E & Hardening) | Complete |
+| QA-06 | Phase 4 (E2E & Hardening) | Complete |
 
 **Coverage:**
 - v1 requirements: 26 total

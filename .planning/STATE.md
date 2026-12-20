@@ -3,10 +3,10 @@ gsd_state_version: '1.0'
 status: ready_to_execute
 progress:
   total_phases: 6
-  completed_phases: 1
+  completed_phases: 4
   total_plans: 10
-  completed_plans: 3
-  percent: 30
+  completed_plans: 7
+  percent: 70
 ---
 
 # Project State
@@ -16,21 +16,21 @@ progress:
 See: .planning/PROJECT.md (updated 2026-09-14)
 
 **Core value:** Zero-cloud, high-throughput local multi-agent code execution and synthesis without GPU memory contention or inter-card microarchitecture incompatibility crashes.
-**Current focus:** Phase 1: Inference Layer Deployment (Plan 01-01 Worker verification complete) & Phase 3 Tooling
+**Current focus:** Phase 5 dogfooding/extensions — or Mode A lead (01-02) when ollama can stop.
 
 ## Current Position
 
-Phase: 1 of 5 (Inference Layer Deployment)
-Plan: 01-01 Complete (Worker live on GPU 0)
-Status: Ready to execute
-Last activity: 2026-12-13 — Docs refreshed. Worker vLLM (`ibm-granite/granite-4.2-3b`) healthy on GPU 0 (:8001). Mode B is current; lead (plan 01-02) pending. Phase 3 native tool-calling in progress.
+Phase: 5 of 5 next (Phase 4 complete 2026-12-16)
+Plan: 04-01 + 04-02 Complete — offline sum E2E, worker-down degrade/resume, mypy in `check.sh`
+Status: Ready to execute next — Phase 5 (05-01/05-02) or Mode A 01-02
+Last activity: 2026-12-16 — Phase 4 landed; `bash infra/scripts/check.sh` green (ruff + mypy + pytest). Mode B still live. KB still up.
 
-Progress: [███░░░░░░░] 30%
+Progress: [███████░░░] 70%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 3
+- Total plans completed: 7
 - Average duration: n/a
 - Total execution time: n/a
 
@@ -39,8 +39,10 @@ Progress: [███░░░░░░░] 30%
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | Phase 0: Preflight | 1/1 | complete | - |
-| Phase 1: Inference Worker | 1/2 | partial | - |
-| Phase 3: Core Skeleton | 1/2 | partial | - |
+| Phase 1: Inference Worker | 1/2 | partial (lead deferred) | - |
+| Phase 2: Knowledge Base | 1/1 | complete | - |
+| Phase 3: Agent Tooling | 2/2 | complete | - |
+| Phase 4: Quality & Resiliency | 2/2 | complete | - |
 
 **Recent Trend:**
 - Trend: Improving
@@ -51,30 +53,33 @@ Progress: [███░░░░░░░] 30%
 
 ### Decisions
 
-Decisions are logged in PROJECT.md Key Decisions table.
-Recent decisions affecting current work:
-
-- [Phase 0]: Dedicated vLLM per card; no cross-GPU TP=2 across mismatched ISAs.
-- [Phase 1]: `--enforce-eager` mandatory for vLLM on ROCm RDNA kernels.
-- [Phase 1]: Worker configured with `--tool-call-parser granite4 --reasoning-parser granite` in `infra/docker-compose.yml`.
-- [Phase 1]: Worker container running stably on GPU 0 (:8001), serving `ibm-granite/granite-4.2-3b`.
+- [Phase 4]: `execute` catches worker invoke failures → `status=degraded` + ERROR string; `run_task(resume=True)` continues from SQLite checkpoint.
+- [Phase 4]: `check.sh` includes `mypy src/metaharness` (QA-06).
+- [Phase 3]: Execute primary is `worker_agent_with_tools()` (`bind_tools` from Pydantic `ARG_MODELS`).
+- [Phase 3]: Live Granite/vLLM often leaves tool markup in `content` (OpenAI `tool_calls` empty); client parses Granite `<tool_call><function=…>` XML before JSON fallback.
+- [Phase 2]: Qdrant `v1.13.2` on :6333; embedder `BAAI/bge-m3` on CPU; collection `metaharness_kb`.
 
 ### Pending Todos
 
-- Test native tool call extraction in `src/metaharness/graph/nodes.py`.
+- Phase 5: dogfood lead swap (05-01), router + MCP (05-02).
+- Optional: align qdrant-client with server 1.13.2; investigate vLLM `granite4` parser vs client-side XML.
+- Mode A lead (`mh-lead` on GPU 1) when host Ollama can stop.
+- Commit + push Phase 2–4 working tree when asked.
 
 ### Blockers/Concerns
 
-- None currently active. GPUs are isolated and worker endpoint is healthy.
+- Mode A still needs ollama stopped — not required for Mode B smoke.
+- vLLM OpenAI-shaped `tool_calls` array often empty for granite-4.2-3b; mitigated by Granite XML parser.
 
 ## Deferred Items
 
 | Category | Item | Status | Deferred At |
 |----------|------|--------|-------------|
 | Extensions | Router node and MCP server | Deferred to Phase 5 | 2026-09-13 |
+| Infra | Mode A lead vLLM (01-02) | Deferred until ollama stop | 2026-12-13 |
 
 ## Session Continuity
 
-Last session: 2026-09-14 09:56 EDT
-Stopped at: Worker container validated on port 8001; checkpoint saved.
-Resume file: CHECKPOINT.md
+Last session: 2026-12-16
+Stopped at: Phase 4 complete; check.sh green with mypy.
+Resume file: docs/CHECKPOINT.md

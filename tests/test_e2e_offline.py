@@ -89,7 +89,9 @@ def offline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     monkeypatch.setattr(nodes, "lead_agent", lambda **kw: ScriptedAgent(lead_respond, lead_log))
     monkeypatch.setattr(
-        nodes, "worker_agent", lambda **kw: ScriptedAgent(worker_respond, worker_log)
+        nodes,
+        "worker_agent_with_tools",
+        lambda **kw: ScriptedAgent(worker_respond, worker_log),
     )
     return {
         "settings": settings,
@@ -141,3 +143,33 @@ def test_run_task_uses_real_sqlite_checkpointer(offline: dict[str, Any]) -> None
     final = run_task("noop", thread_id="e2e-real-builder")
 
     assert final["status"] == "done"
+
+
+def test_sum_1_to_10_offline_coding_task(offline: dict[str, Any]) -> None:
+    """QA-04: write + run a python sum(1..10) script with zero network/LLM."""
+    sum_src = "print(sum(range(1, 11)))\n"
+    offline["worker_queue"].extend(
+        [
+            _action("write_file", path="sum.py", content=sum_src),
+            _action("run_shell", cmd="python3 sum.py"),
+        ]
+    )
+    offline["verdicts"].extend(
+        [
+            "NEXT script written",
+            "DONE printed result is 55",
+        ]
+    )
+
+    final = run_graph(
+        "write a python script to sum 1..10, execute it, report result",
+        thread_id="e2e-sum-1-10",
+    )
+
+    assert final["status"] == "done"
+    assert "55" in final["final_answer"]
+    sandbox = offline["settings"].sandbox_root / "e2e-sum-1-10"
+    assert (sandbox / "sum.py").read_text() == sum_src
+    # Shell ran in the sandbox; inspect saw the printed sum.
+    assert "55" in offline["lead_log"][-1][-1].content
+    assert final["iterations"] == 2

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Quality gate for metaharness: ruff check, ruff format --check, pytest.
+# Quality gate for metaharness: ruff check, ruff format --check, mypy, pytest.
 # Offline only (no vLLM / Qdrant). Exits non-zero on the first failing step.
 # Usage: infra/scripts/check.sh [-v]   (-v shows full tool output)
 set -euo pipefail
@@ -19,6 +19,7 @@ find_tool() {
   fi
 }
 RUFF="$(find_tool ruff)"
+MYPY="$(find_tool mypy)"
 PYTEST="$(find_tool pytest)"
 
 # Files the format gate covers. Pre-existing test files are not yet ruff-formatted
@@ -46,6 +47,7 @@ run_step() {
 
 run_step "ruff check (src, tests)"      "$RUFF" check src tests
 run_step "ruff format --check (gated)"  "$RUFF" format --check "${FORMAT_GATED[@]}"
+run_step "mypy (src/metaharness)"       "$MYPY" src/metaharness
 run_step "pytest (offline)"             env PYTHONPATH=src "$PYTEST" -q
 
 echo "check: all gates passed"

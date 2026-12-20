@@ -38,11 +38,12 @@ Running useful coding agents against frontier APIs means sending prompts, code, 
 - [x] Live Mode B can write, run, and report a trivial Python task
 - [x] Config defaults avoid host-specific absolute paths and committed secrets
 - [ ] Mode A lead container cutover documented and verified on the operator host
-- [ ] Live Granite native `tool_calls` wired as the primary worker path
+- [x] Native Granite `tool_calls` wired as the primary worker path (`worker_agent_with_tools`)
 
 ## Trade-offs Made
 
 - **Eager ROCm serving** (`--enforce-eager`) over inductor compile — compile path broken on this image; cost is throughput.
 - **SQLite process-lifetime connections** over `SqliteSaver.from_conn_string` context managers — resumes stay valid.
-- **JSON / markdown action fallback** alongside native tool_calls — works before every model parser is perfect.
+- **JSON / markdown action fallback** as secondary path when the model cannot emit native tool_calls.
+
 - **Portable `~/.metaharness` defaults** over `/var/lib/...` — no root required for clones; operators can still set a system path via env.

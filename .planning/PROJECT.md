@@ -21,7 +21,7 @@ Zero-cloud, high-throughput local multi-agent code execution and synthesis witho
 - [ ] **Phase 1 (Inference Layer & Service Deployment)**: Launch and validate pinned vLLM worker (`ibm-granite/granite-4.2-3b`) on GPU 0 and lead (`Qwen/Qwen2.5-Coder-32B-Instruct-AWQ` or `granite-4.2-8b`) on GPU 1 with `--enforce-eager` and tool-call parsers (`hermes`/`granite`).
 - [ ] **Phase 2 (Knowledge Base Tier)**: Deploy RAM-resident Qdrant container (`:6333`), connect CPU `SentenceTransformer` embedder (`BAAI/bge-m3`), and verify top-1 recall sanity test via `metaharness index` and search.
 - [ ] **Phase 3 Completion (Structured Output & Native Tool-Calling)**: Upgrade `nodes.py` from markdown regex JSON extraction to native LLM tool-calling format (`tools` parameter) and structured Pydantic schemas.
-- [ ] **Phase 4 (Offline E2E Validation & Hardening)**: Complete end-to-end off-network task execution ("write python script summing 1..10, run it in sandbox, inspect result"), container failure injection resilience, and type checking (`mypy`/`ruff`).
+- [x] **Phase 4 (Offline E2E Validation & Hardening)**: Complete end-to-end off-network task execution ("write python script summing 1..10, run it in sandbox, inspect result"), container failure injection resilience, and type checking (`mypy`/`ruff`).
 - [ ] **Phase 5 (Dogfooding & Tooling Extensions)**: Switch development agent provider to metaharness lead endpoint via `provider-swap.sh`, test optional router node and MCP server interface.
 
 ### Out of Scope

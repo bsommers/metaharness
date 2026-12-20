@@ -11,7 +11,12 @@ import logging
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 
-from ..agents import lead_agent, lead_system_prompt, worker_agent
+from ..agents import (
+    lead_agent,
+    lead_system_prompt,
+    worker_agent_with_tools,
+    worker_system_prompt,
+)
 from ..config import get_settings
 from ..tools import knowledge, shell, files  # noqa: F401  (registered below)
 from typing import get_args
@@ -23,8 +28,7 @@ log = logging.getLogger(__name__)
 
 
 def _tool_specs() -> dict[str, str]:
-    """Compact tool descriptions embedded in prompts (no structured tool API
-    required for Phase 3; agents emit JSON action blocks)."""
+    """Compact tool descriptions for the JSON fallback prompt."""
     return {
         "run_shell": '{"cmd": str, "timeout_s": int?}',
         "write_file": '{"path": str, "content": str}',
@@ -36,9 +40,11 @@ def _tool_specs() -> dict[str, str]:
 
 def _action_block() -> str:
     return (
-        "\n\nRespond with EXACTLY ONE action as a JSON object in a ```json block, "
-        "e.g. {\"tool\": \"run_shell\", \"args\": {\"cmd\": \"python3 sum.py\"}}. "
-        "Prefer python3 over python. Available tools: "
+        "\n\nTools are bound to this request. Prefer ONE native tool/function call "
+        "(run_shell, write_file, read_file, list_files, search_knowledge). "
+        "If you cannot emit tool_calls, respond with EXACTLY ONE JSON object in a "
+        "```json block, e.g. {\"tool\": \"run_shell\", \"args\": {\"cmd\": \"python3 sum.py\"}}. "
+        "Prefer python3 over python. Fallback tool schemas: "
         + json.dumps(_tool_specs(), indent=0)
     )
 
@@ -63,18 +69,97 @@ def parse_action(text: str) -> dict | None:
     return None
 
 
+def parse_granite_tool_call(text: str) -> dict | None:
+    """Parse Granite / vLLM XML-ish tool markup often left in message content
+    when the OpenAI-shaped tool_calls array is empty or arguments are raw text.
+
+    Example::
+
+        <tool_call>
+        <function=list_files>
+        <parameter=pattern>
+        *.md
+        </parameter>
+        </function>
+        </tool_call>
+    """
+    import re
+
+    if not text:
+        return None
+    m = re.search(
+        r"<tool_call>\s*<function=([A-Za-z_][\w]*)>(.*?)</function>\s*</tool_call>",
+        text,
+        re.DOTALL | re.IGNORECASE,
+    )
+    if not m:
+        # Sometimes only the inner function block is present.
+        m = re.search(
+            r"<function=([A-Za-z_][\w]*)>(.*?)</function>",
+            text,
+            re.DOTALL | re.IGNORECASE,
+        )
+    if not m:
+        return None
+    name, body = m.group(1), m.group(2)
+    args: dict[str, str] = {}
+    for pm in re.finditer(
+        r"<parameter=([A-Za-z_][\w]*)>\s*(.*?)\s*</parameter>",
+        body,
+        re.DOTALL | re.IGNORECASE,
+    ):
+        args[pm.group(1)] = pm.group(2).strip()
+    return {"tool": name, "args": args}
+
+
+def _coerce_tool_args(args: object, raw_fallback: str = "") -> dict:
+    """Normalize tool args from LangChain/OpenAI (dict or JSON/XML string)."""
+    if isinstance(args, dict):
+        return args
+    if isinstance(args, str):
+        s = args.strip()
+        if not s:
+            return {}
+        try:
+            obj = json.loads(s)
+            if isinstance(obj, dict):
+                return obj
+        except (json.JSONDecodeError, TypeError):
+            pass
+        granite = parse_granite_tool_call(s) or parse_granite_tool_call(raw_fallback)
+        if granite:
+            return granite.get("args") or {}
+    return {}
+
+
 def resolve_action(resp) -> dict | None:
-    """Prefer native AIMessage.tool_calls; fall back to parsing text."""
+    """Prefer OpenAI-shaped tool_calls, then Granite XML, then JSON text."""
+    text = resp if isinstance(resp, str) else getattr(resp, "content", "")
+    if not isinstance(text, str):
+        text = str(text)
+
     calls = getattr(resp, "tool_calls", None)
     if calls:
         c = calls[0]
         name = c.get("name") if isinstance(c, dict) else getattr(c, "name", None)
         args = c.get("args") if isinstance(c, dict) else getattr(c, "args", None)
+        # LangChain may put function.arguments on a nested dict; also accept
+        # malformed string args that still embed Granite XML.
+        if args is None and isinstance(c, dict):
+            args = (c.get("function") or {}).get("arguments")
         if name:
-            return {"tool": name, "args": args or {}}
-    text = resp if isinstance(resp, str) else getattr(resp, "content", "")
-    if not isinstance(text, str):
-        text = str(text)
+            coerced = _coerce_tool_args(args, raw_fallback=text)
+            # If args string was a full Granite blob, prefer its tool name.
+            granite = None
+            if isinstance(args, str):
+                granite = parse_granite_tool_call(args)
+            if granite and granite.get("tool"):
+                return granite
+            return {"tool": name, "args": coerced}
+
+    granite = parse_granite_tool_call(text)
+    if granite:
+        return granite
     return parse_action(text)
 
 
@@ -131,8 +216,10 @@ def plan(state: AgentState) -> dict:
             "and use python3 (not python) for any interpreter."
         )),
     ])
-    text = resp.content if hasattr(resp, "content") else str(resp)
-    steps = _parse_steps(text) or [ln.strip("- •\t ") for ln in text.splitlines() if ln.strip("- •\t ")]
+    text = _message_text(resp)
+    steps = _parse_steps(text) or [
+        ln.strip("- •\t ") for ln in text.splitlines() if ln.strip("- •\t ")
+    ]
     steps = steps or [text.strip()]
     log.info("plan: %d steps", len(steps))
     return {
@@ -149,18 +236,44 @@ def _task_id(config: RunnableConfig) -> str:
     return str((config.get("configurable") or {}).get("thread_id") or "adhoc")
 
 
+def _message_text(resp: object) -> str:
+    """Normalize ChatOpenAI / stub message content to a plain string."""
+    content = getattr(resp, "content", resp)
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for p in content:
+            if isinstance(p, str):
+                parts.append(p)
+            elif isinstance(p, dict) and "text" in p:
+                parts.append(str(p["text"]))
+            else:
+                parts.append(str(p))
+        return "".join(parts)
+    return str(content)
+
+
 # ------------------------------------------------------------- execute (worker)
 def execute(state: AgentState, config: RunnableConfig) -> dict:
     step = state["plan"][state["current_step"]]
     task_id = _task_id(config)
-    resp = worker_agent().invoke([
-        SystemMessage(content=(
-            "You are a fast execution worker. Do exactly the step given. "
-            "Use python3 (never python) for interpreters."
-        )),
-        HumanMessage(content=f"Step: {step}{_action_block()}"),
-    ])
-    text = resp.content if hasattr(resp, "content") else str(resp)
+    # Primary path: model-native tool_calls via bind_tools; JSON text is fallback.
+    try:
+        resp = worker_agent_with_tools().invoke(
+            [
+                SystemMessage(content=worker_system_prompt()),
+                HumanMessage(content=f"Step: {step}{_action_block()}"),
+            ]
+        )
+    except Exception as exc:  # noqa: BLE001 — worker/vLLM down must not crash the graph
+        log.exception("execute: worker unavailable")
+        return {
+            "step_result": f"ERROR: worker unavailable: {type(exc).__name__}: {exc}",
+            "status": "degraded",
+        }
+
+    text = _message_text(resp)
     raw = resolve_action(resp)
     result = text
     if raw:
@@ -170,6 +283,7 @@ def execute(state: AgentState, config: RunnableConfig) -> dict:
             tool = act.tool.value
             if tool == "run_shell":
                 from ..tools.sandbox import run_shell_sandboxed
+
                 result = run_shell_sandboxed(
                     args["cmd"], args.get("timeout_s", 60), task_id=task_id
                 )
@@ -209,7 +323,7 @@ def inspect(state: AgentState) -> dict:
             f"Worker output:\n{result[:8000]}\n"
         )),
     ])
-    text = resp.content if hasattr(resp, "content") else str(resp)
+    text = _message_text(resp)
     verdict: InspectVerdict = _parse_verdict(text)  # type: ignore[assignment]
     next_iter = iterations + 1
 

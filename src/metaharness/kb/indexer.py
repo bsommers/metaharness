@@ -6,6 +6,7 @@ from pathlib import Path
 import uuid
 
 from qdrant_client import QdrantClient
+from qdrant_client.http.models import Distance, VectorParams
 from qdrant_client.models import PointStruct
 
 from ..config import get_settings
@@ -73,7 +74,7 @@ def index_path(path: str | Path) -> int:
     if not client.collection_exists(s.qdrant_collection):
         client.create_collection(
             s.qdrant_collection,
-            vectors_config={"size": embedding_dim(), "distance": "Cosine"},
+            vectors_config=VectorParams(size=embedding_dim(), distance=Distance.COSINE),
         )
 
     files = _readable_files(root)

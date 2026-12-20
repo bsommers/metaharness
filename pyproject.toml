@@ -63,8 +63,7 @@ warn_redundant_casts = true
 check_untyped_defs = true
 no_implicit_optional = true
 strict_equality = true
-# Pre-existing: kb/indexer.py passes dict literals of mixed types to qdrant.
-# Run with `mypy` from the repo root. Not part of infra/scripts/check.sh.
+# Wired into infra/scripts/check.sh (Phase 4 / QA-06).
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

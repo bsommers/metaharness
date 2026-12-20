@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
+from typing import Any, cast
 
+from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -41,14 +43,35 @@ def build_graph(task_id: str | None = None) -> CompiledStateGraph:
     return g.compile(checkpointer=_sqlite_checkpointer(Path(get_settings().state_db)))
 
 
-def run_task(task: str, *, thread_id: str | None = None, verbose: bool = False) -> dict:
-    """Run a task to completion. `thread_id` enables checkpoint resume."""
+def run_task(
+    task: str,
+    *,
+    thread_id: str | None = None,
+    verbose: bool = False,
+    resume: bool = False,
+) -> dict[str, Any]:
+    """Run a task to completion. `thread_id` enables checkpoint resume.
+
+    When ``resume=True``, continue from the last checkpoint for ``thread_id``
+    (pass ``None`` input to LangGraph) instead of starting a fresh plan.
+    """
     g = build_graph()
-    cfg = {"configurable": {"thread_id": thread_id or "adhoc"}}
-    final_state: dict = {}
-    for chunk in g.stream({"task": task, "status": "running"}, cfg, stream_mode="values"):
+    cfg = cast(
+        RunnableConfig,
+        {"configurable": {"thread_id": thread_id or "adhoc"}},
+    )
+    inp: dict[str, Any] | None = None if resume else {"task": task, "status": "running"}
+    final_state: dict[str, Any] = {}
+    for chunk in g.stream(inp, cfg, stream_mode="values"):
         if verbose:
             import json
-            print(json.dumps({k: v for k, v in chunk.items() if k != "messages"}, indent=2, default=str))
-        final_state = chunk
+
+            print(
+                json.dumps(
+                    {k: v for k, v in chunk.items() if k != "messages"},
+                    indent=2,
+                    default=str,
+                )
+            )
+        final_state = cast(dict[str, Any], chunk)
     return final_state

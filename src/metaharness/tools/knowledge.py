@@ -13,11 +13,15 @@ MAX_ADD_CHARS = 20_000
 
 def _client():
     from qdrant_client import QdrantClient
+    from qdrant_client.http.models import Distance, VectorParams
 
     s = get_settings()
     c = QdrantClient(url=s.qdrant_url, timeout=30)
     if not c.collection_exists(s.qdrant_collection):
-        c.create_collection(s.qdrant_collection, vectors_config={"size": embedding_dim(), "distance": "Cosine"})
+        c.create_collection(
+            s.qdrant_collection,
+            vectors_config=VectorParams(size=embedding_dim(), distance=Distance.COSINE),
+        )
     return c
 
 

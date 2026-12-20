@@ -50,7 +50,7 @@ metaharness is a **local multi-agent control loop**: a lead model plans and revi
 | Module | Role |
 |--------|------|
 | `lead.py` | `ChatOpenAI` to lead base URL; loads `prompts/lead-system.md` from repo root |
-| `worker.py` | `ChatOpenAI` to worker; `worker_tools()` / `worker_agent_with_tools()` schemas |
+| `worker.py` | `ChatOpenAI` + `bind_tools`; `worker_agent_with_tools()` is the execute primary |
 
 ### Graph (`src/metaharness/graph/`)
 
@@ -166,6 +166,12 @@ graph TD
 **Decision**: `search_knowledge` returns an error string instead of raising.  
 **Consequence**: Graph continues; lead can adapt.
 
+### Soft worker / endpoint failures
+
+**Context**: Stopping `mh-worker` mid-task must not tear down the LangGraph process.  
+**Decision**: `execute` catches worker invoke errors, sets `status=degraded` and an `ERROR: worker unavailable…` `step_result`; lead may `RETRY`. `run_task(..., resume=True)` continues from the SQLite checkpoint (`None` input).  
+**Consequence**: Offline QA-05 covers bounce + interrupt/resume; live ops use the same thread id after bringing the container back.
+
 ---
 
 ## Security Boundaries
@@ -183,6 +189,6 @@ graph TD
 ## Known Limitations
 
 - Mode A lead cutover requires freeing GPU 1 (e.g. stop ollama) — host policy, not automated.
-- `worker_agent_with_tools()` exists but execute still accepts JSON fallbacks for robustness.
+- `execute` invokes `worker_agent_with_tools()` (native `tool_calls` primary); JSON action blocks remain a text fallback via `resolve_action`.
 - Sandbox degrades to plain bash if `bwrap` / unprivileged namespaces are unavailable.
 - Hardware table in older README/spec text describes one verified host; treat `.env` as authoritative.
