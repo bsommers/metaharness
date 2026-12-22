@@ -189,7 +189,7 @@ graph TD
 ## Known Limitations
 
 - Mode A lead (Qwen2.5-Coder-32B-AWQ, eager, `--gpu-memory-utilization 0.90`) needs GPU 1 free of other VRAM users; an idle Ollama with no loaded model is fine, a loaded one is not. Measured single-stream decode is about 14 tok/s (worker about 100 tok/s).
-- The lead's `hermes` tool parser does not parse Qwen2.5-Coder's `<tools>` JSON, so lead `tool_calls` stay empty. The graph only uses the lead for text plans and verdicts, so this does not affect runs.
+- Qwen2.5-Coder often writes tool calls as bare or fenced JSON instead of `<tool_call>` tags, which vLLM's `hermes` parser misses. The lead loads the `qwen25_coder` parser plugin (`infra/vllm/qwen25_coder_tool_parser.py`) instead, so OpenAI clients such as pi get real `tool_calls`. When streaming, each call arrives whole in one chunk. If a stream is cut off by `max_tokens`, text that might have been the start of a tool call is not sent.
 - `execute` invokes `worker_agent_with_tools()` (native `tool_calls` primary); JSON action blocks remain a text fallback via `resolve_action`.
 - Sandbox degrades to plain bash if `bwrap` / unprivileged namespaces are unavailable.
 - Hardware table in older README/spec text describes one verified host; treat `.env` as authoritative.

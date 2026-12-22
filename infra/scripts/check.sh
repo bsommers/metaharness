@@ -28,6 +28,8 @@ FORMAT_GATED=(
   tests/test_e2e_offline.py
   tests/test_resilience.py
   tests/test_config.py
+  tests/test_lead_tool_parser.py
+  infra/vllm/qwen25_coder_tool_parser.py
 )
 
 run_step() {

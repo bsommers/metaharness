@@ -35,8 +35,11 @@ services:
       - "0.90"                               # 0.85 left 7.98 GiB KV; 32k ctx needs 8.0 GiB
       - "--enforce-eager"   # NOTE: inductor/compile path broken in this image (EngineCore: No CUDA GPUs)
       - "--enable-auto-tool-choice"
+      # Qwen2.5-Coder often emits bare/fenced JSON instead of <tool_call>; hermes misses it.
+      - "--tool-parser-plugin"
+      - "/plugins/qwen25_coder_tool_parser.py"
       - "--tool-call-parser"
-      - "hermes"
+      - "qwen25_coder"
     environment:
       # NOTE: image ships native gfx1201 kernels (verified via rocminfo); HSA_OVERRIDE not needed
       - HIP_VISIBLE_DEVICES=1               # R9700 (rocm-smi GPU[1])
@@ -46,6 +49,7 @@ services:
     volumes:
       # Reuse host HF cache so recreating the container does not re-pull ~19 GB.
       - ${HF_CACHE_DIR:-${HOME}/.cache/huggingface}:/root/.cache/huggingface
+      - ./vllm:/plugins:ro
     ports:
       - "8000:8000"
     shm_size: "16gb"
