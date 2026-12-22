@@ -21,10 +21,15 @@ def run(
     budget: int = typer.Option(5, help="Max execute/inspect iterations."),
     verbose: bool = typer.Option(False, help="Stream graph state."),
     thread: str = typer.Option(None, "--thread", help="Thread id for resume/checkpoint."),
+    router: bool | None = typer.Option(
+        None, "--router/--no-router", help="Let the worker answer simple tasks directly."
+    ),
 ):
     """Run a task through the plan → execute → inspect loop (fully local)."""
     import os
     os.environ["MAX_ITERATIONS"] = str(budget)
+    if router is not None:
+        os.environ["ROUTER_ENABLED"] = "1" if router else "0"
 
     from .graph import run_task
 
@@ -35,9 +40,21 @@ def run(
         typer.secho(f"FAILED: {exc}", fg="red")
         typer.secho("hint: `metaharness status` — are both vLLM servers up?", fg="yellow")
         raise typer.Exit(1)
-    console.print(Panel(state.get("final_answer", "(no answer)"), title=f"result · {state.get('status')}"))
+    title = f"result · {state.get('status')} · {state.get('route', 'full')}"
+    console.print(Panel(state.get("final_answer", "(no answer)"), title=title))
     if state.get("artifacts"):
         console.print(json.dumps(state["artifacts"], indent=2))
+
+
+@app.command()
+def mcp() -> None:
+    """Serve the sandbox tools and agent loop over MCP (stdio)."""
+    try:
+        from .mcp_server import main
+    except ImportError:
+        typer.secho("MCP support needs the extra: pip install -e '.[mcp]'", fg="red", err=True)
+        raise typer.Exit(2)
+    main()
 
 
 @app.command()

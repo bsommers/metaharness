@@ -11,7 +11,17 @@ from langgraph.graph import END, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from ..config import get_settings
-from .nodes import execute, inspect, plan, route_after_inspect
+from .nodes import (
+    direct_check,
+    execute,
+    inspect,
+    plan,
+    route,
+    route_after_direct,
+    route_after_execute,
+    route_after_inspect,
+    route_after_route,
+)
 from .state import AgentState
 
 # Keep connections alive for the process lifetime. SqliteSaver.from_conn_string
@@ -29,17 +39,27 @@ def _sqlite_checkpointer(db_path: Path) -> SqliteSaver:
     return SqliteSaver(conn)
 
 
-def build_graph(task_id: str | None = None) -> CompiledStateGraph:
-    g = StateGraph(AgentState)
+def add_nodes_and_edges(g: StateGraph) -> None:
+    """route → (direct: execute → direct_check) | (full: plan → execute → inspect loop)."""
+    g.add_node("route", route)
     g.add_node("plan", plan)
     g.add_node("execute", execute)
     g.add_node("inspect", inspect)
+    g.add_node("direct_check", direct_check)
 
-    g.set_entry_point("plan")
+    g.set_entry_point("route")
+    g.add_conditional_edges("route", route_after_route, {"execute": "execute", "plan": "plan"})
     g.add_edge("plan", "execute")
-    g.add_edge("execute", "inspect")
+    g.add_conditional_edges(
+        "execute", route_after_execute, {"direct_check": "direct_check", "inspect": "inspect"}
+    )
+    g.add_conditional_edges("direct_check", route_after_direct, {"end": END, "plan": "plan"})
     g.add_conditional_edges("inspect", route_after_inspect, {"execute": "execute", "end": END})
 
+
+def build_graph(task_id: str | None = None) -> CompiledStateGraph:
+    g = StateGraph(AgentState)
+    add_nodes_and_edges(g)
     return g.compile(checkpointer=_sqlite_checkpointer(Path(get_settings().state_db)))
 
 

@@ -1,12 +1,12 @@
 ---
 gsd_state_version: '1.0'
-status: ready_to_execute
+status: milestone_complete
 progress:
   total_phases: 6
-  completed_phases: 5
+  completed_phases: 6
   total_plans: 10
-  completed_plans: 8
-  percent: 80
+  completed_plans: 10
+  percent: 100
 ---
 
 # Project State
@@ -21,11 +21,11 @@ See: .planning/PROJECT.md (updated 2026-09-14)
 ## Current Position
 
 Phase: 5 of 5 next (Phase 4 complete 2026-12-16)
-Plan: 04-01 + 04-02 Complete — offline sum E2E, worker-down degrade/resume, mypy in `check.sh`
-Status: Ready to execute next — Phase 5 (05-01/05-02)
-Last activity: 2026-12-19 — Mode A live (mh-lead :8000 Qwen2.5-Coder-32B-AWQ); live sum task 3/3 done in 2 iterations; RETRY feedback + accepted-step history added to the loop. KB still up.
+Plan: 05-01 + 05-02 Complete — pi dogfooding (lead tool parser), worker router node, MCP stdio server
+Status: All roadmap phases complete; remaining v2 items EXT-02 (second worker slot) and EXT-04 (batch runner) are unplanned
+Last activity: 2026-12-20 — 05-02: router (EXT-01) + `metaharness mcp` (EXT-03), task_id/list pattern traversal hardening. 05-01: lead returns real tool_calls (custom vLLM parser plugin); provider-swap.sh fixed and run; pi fib task used write+bash on the lead. 2026-12-19 — Mode A live (mh-lead :8000 Qwen2.5-Coder-32B-AWQ); live sum task 3/3 done in 2 iterations; RETRY feedback + accepted-step history added to the loop. KB still up.
 
-Progress: [████████░░] 80%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 

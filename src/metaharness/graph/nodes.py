@@ -14,6 +14,7 @@ from langchain_core.runnables import RunnableConfig
 from ..agents import (
     lead_agent,
     lead_system_prompt,
+    router_agent,
     worker_agent_with_tools,
     worker_system_prompt,
 )
@@ -203,6 +204,87 @@ def _parse_verdict(text: str) -> str:
     return w if w in get_args(InspectVerdict) else "FAILED"
 
 
+# -------------------------------------------------------------- route (worker)
+_ROUTER_PROMPT = (
+    "Classify the task. Reply with ONE word.\n"
+    "SIMPLE: answerable directly, or needs at most ONE tool action "
+    "(one shell command, one file read/write/list, one knowledge search).\n"
+    "COMPLEX: needs several actions, writing and then running code, debugging, "
+    "or multi-step reasoning.\n"
+    "Examples:\n"
+    "Task: What is 12 squared? -> SIMPLE\n"
+    "Task: Show disk usage with a shell command. -> SIMPLE\n"
+    "Task: Read config.yaml -> SIMPLE\n"
+    "Task: Write a script that prints hello, run it, and report the output. -> COMPLEX\n"
+    "Task: Create fib.py and run it. -> COMPLEX\n"
+    "Task: Fix the failing test in test_app.py -> COMPLEX"
+)
+
+
+def route(state: AgentState) -> dict:
+    """Send short SIMPLE tasks straight to the worker; everything else to the lead."""
+    s = get_settings()
+    task = state.get("task", "")
+    if not s.router_enabled or not task.strip() or len(task) > s.router_max_chars:
+        return {"route": "full"}
+    try:
+        resp = router_agent().invoke(
+            [SystemMessage(content=_ROUTER_PROMPT), HumanMessage(content=f"Task: {task}")]
+        )
+    except Exception as exc:  # noqa: BLE001 — classification is optional
+        log.warning("route: classifier unavailable (%s); using full path", type(exc).__name__)
+        return {"route": "full"}
+    words = _message_text(resp).strip().split()
+    label = words[0].strip(".:*").upper() if words else ""
+    if label != "SIMPLE":
+        return {"route": "full"}
+    log.info("route: direct (worker only)")
+    return {
+        "route": "direct",
+        "plan": [task],
+        "current_step": 0,
+        "status": "running",
+        "iterations": 0,
+        "step_result": "",
+        "final_answer": "",
+        "feedback": "",
+        "history": [],
+    }
+
+
+def route_after_route(state: AgentState) -> str:
+    return "execute" if state.get("route") == "direct" else "plan"
+
+
+def route_after_execute(state: AgentState) -> str:
+    return "direct_check" if state.get("route") == "direct" else "inspect"
+
+
+def _looks_failed(result: str) -> bool:
+    import re
+
+    text = result.strip()
+    return (
+        not text
+        or text.startswith("ERROR")
+        or "Traceback (most recent call last)" in text
+        or re.search(r"\(exit [1-9]\d*, no output\)", text) is not None
+    )
+
+
+def direct_check(state: AgentState) -> dict:
+    """Accept the worker's single-step answer, or escalate to the lead's plan."""
+    result = state.get("step_result", "")
+    if state.get("status") == "degraded" or _looks_failed(result):
+        log.info("route: direct attempt failed; escalating to the lead")
+        return {"route": "full", "status": "running"}
+    return {"status": "done", "final_answer": result, "iterations": 1}
+
+
+def route_after_direct(state: AgentState) -> str:
+    return "end" if state.get("status") == "done" else "plan"
+
+
 # ---------------------------------------------------------------- plan (lead)
 def plan(state: AgentState) -> dict:
     task = state.get("task", "")
@@ -271,8 +353,9 @@ def execute(state: AgentState, config: RunnableConfig) -> dict:
             f"Reviewer feedback:\n{feedback[:2000]}"
         )
     # Primary path: model-native tool_calls via bind_tools; JSON text is fallback.
+    agent_kw = {"thinking": False} if state.get("route") == "direct" else {}
     try:
-        resp = worker_agent_with_tools().invoke(
+        resp = worker_agent_with_tools(**agent_kw).invoke(
             [
                 SystemMessage(content=worker_system_prompt()),
                 HumanMessage(content=prompt + _action_block()),

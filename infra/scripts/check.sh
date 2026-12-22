@@ -29,6 +29,8 @@ FORMAT_GATED=(
   tests/test_resilience.py
   tests/test_config.py
   tests/test_lead_tool_parser.py
+  tests/test_router.py
+  tests/test_mcp_server.py
   infra/vllm/qwen25_coder_tool_parser.py
 )
 

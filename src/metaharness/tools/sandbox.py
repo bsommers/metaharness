@@ -8,6 +8,7 @@ this: detect unprivileged user namespaces, fall back to a container).
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -15,7 +16,13 @@ from pathlib import Path
 from ..config import get_settings
 
 
+_TASK_ID_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}")
+
+
 def task_sandbox_dir(task_id: str = "adhoc") -> Path:
+    # task_id arrives from CLI --thread and MCP clients; it must stay one path segment.
+    if not _TASK_ID_RE.fullmatch(task_id):
+        raise ValueError(f"invalid task id {task_id!r}: use letters, digits, '.', '_', '-'")
     root = Path(get_settings().sandbox_root) / task_id
     root.mkdir(parents=True, exist_ok=True)
     (root / "home").mkdir(exist_ok=True)

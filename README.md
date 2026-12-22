@@ -56,6 +56,8 @@ Full onboarding: [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) · Docs inde
 
 - **Lead / worker split** — long-context planner + fast tool-calling worker on separate GPUs (no cross-GPU TP)
 - **LangGraph loop** — `plan → execute → inspect` with SQLite checkpointing and `--budget` caps
+- **Router** — the worker answers SIMPLE tasks directly (no lead call); failures escalate to the lead
+- **MCP server** — `metaharness mcp` exposes the sandboxed tools and `run_task` to MCP clients (stdio)
 - **Sandboxed tools** — `run_shell`, `write_file`, `read_file`, `list_files`, `search_knowledge` under `SANDBOX_ROOT/<thread>/`
 - **KB tier** — Qdrant + CPU embeddings (`BAAI/bge-m3`), indexed via `metaharness index`
 - **Offline CI gate** — `infra/scripts/check.sh` (ruff + pytest) runs without GPUs
@@ -65,10 +67,15 @@ Full onboarding: [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) · Docs inde
 ## Architecture (sketch)
 
 ```
-  task ──► plan (lead) ──► execute (worker+tools) ──► inspect (lead)
-                ▲                                         │
-                └──────── NEXT / RETRY ◄──────────────────┘
-                                   │ DONE / FAILED → end
+  task ──► route (worker) ──SIMPLE──► execute (worker) ──► direct_check ──ok──► end
+               │ COMPLEX                                       │ failed
+               ▼                                               │
+           plan (lead) ◄───────────────────────────────────────┘
+               │
+               ▼
+           execute (worker+tools) ──► inspect (lead) ── DONE / FAILED ──► end
+               ▲                          │
+               └──── NEXT / RETRY ◄───────┘
 ```
 
 Details: [docs/architecture.md](docs/architecture.md)

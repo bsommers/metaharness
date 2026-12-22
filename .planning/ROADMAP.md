@@ -11,7 +11,7 @@ Build a production-grade, air-gapped local multi-agent LLM harness on dual AMD G
 - [x] **Phase 2: Knowledge Base Tier** - Stand up Qdrant container, CPU SentenceTransformer embedder, and directory indexer.
 - [x] **Phase 3: Agent Tooling & Structured Output** - Upgrade agent nodes to native tool calling, Pydantic schemas, and knowledge retrieval.
 - [x] **Phase 4: Quality, E2E Verification & Resiliency** - Execute full offline coding task test, container failure injection, and static typing/linting.
-- [ ] **Phase 5: Dogfooding & System Extensions** - Switch interactive coding assistant to local lead endpoint; add router node and MCP server.
+- [x] **Phase 5: Dogfooding & System Extensions** - Switch interactive coding assistant to local lead endpoint; add router node and MCP server.
 
 ## Phase Details
 
@@ -109,8 +109,8 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 05-01: Execute Option A dogfooding provider swap and verify interactive assistant performance.
-- [ ] 05-02: Implement router node classification and MCP tool server interface.
+- [x] 05-01: Execute Option A dogfooding provider swap and verify interactive assistant performance. (2026-12-20: lead `qwen25_coder` tool parser; pi on lead, fib task ran with write+bash tools in 51 s)
+- [x] 05-02: Implement router node classification and MCP tool server interface. (2026-12-20: worker router 15/16 on probe set, direct path ~3 s; `metaharness mcp` stdio server with 6 tools)
 
 ## Progress
 
@@ -124,4 +124,4 @@ Phases execute in numeric order: 0 → 1 → 2 → 3 → 4 → 5
 | 2. Knowledge Base Tier | 1/1 | Complete | 2026-12-15 |
 | 3. Agent Tooling & Structured Output | 2/2 | Complete | 2026-12-16 |
 | 4. Quality, E2E Verification & Resiliency | 2/2 | Complete | 2026-12-16 |
-| 5. Dogfooding & System Extensions | 0/2 | Deferred | - |
+| 5. Dogfooding & System Extensions | 2/2 | Complete | 2026-12-20 |

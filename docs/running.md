@@ -24,6 +24,9 @@ python3 -m venv .venv
 
 # Runtime only
 .venv/bin/pip install -e .
+
+# MCP server support (metaharness mcp)
+.venv/bin/pip install -e '.[mcp]'
 ```
 
 Console entry point: `metaharness` → `metaharness.cli:app`.
@@ -32,17 +35,19 @@ Console entry point: `metaharness` → `metaharness.cli:app`.
 
 | Command | Purpose |
 |---------|---------|
-| `metaharness run TASK` | Plan → execute → inspect loop |
+| `metaharness run TASK` | Router, then worker-only answer or plan → execute → inspect loop |
 | `metaharness models` | Health-check lead + worker `/models` |
 | `metaharness status` | GPU (rocm-smi) + endpoints + Qdrant |
 | `metaharness index PATH` | Embed directory into Qdrant |
+| `metaharness mcp` | Serve sandbox tools and `run_task` over MCP (stdio); needs the `mcp` extra |
 
 ### `run` options
 
 | Flag | Default | Meaning |
 |------|---------|---------|
 | `--budget N` | `5` | Sets `MAX_ITERATIONS` for this process |
-| `--thread ID` | `adhoc` | Checkpoint + sandbox subdirectory |
+| `--thread ID` | `adhoc` | Checkpoint + sandbox subdirectory (letters, digits, `.`, `_`, `-`) |
+| `--router` / `--no-router` | `ROUTER_ENABLED` | Let the worker answer SIMPLE tasks without the lead |
 | `--verbose` / `--no-verbose` | off | Stream graph state JSON |
 
 Example:
@@ -69,12 +74,26 @@ All are optional if defaults work. Values come from process env and `.env` (see 
 | `SANDBOX_ROOT` | `~/.metaharness/sandbox` | Expanded via `Path.expanduser` |
 | `STATE_DB` | `~/.metaharness/state.db` | |
 | `MAX_ITERATIONS` | `5` | Overridden by `--budget` |
+| `ROUTER_ENABLED` | `1` / true | Worker classifies tasks; SIMPLE ones skip the lead |
+| `ROUTER_MAX_CHARS` | `200` | Longer tasks always take the full lead path |
 | `LLM_TIMEOUT_S` | `120` | |
 | `LLM_RETRIES` | `3` | |
 | `NETWORK_IN_SANDBOX` | `0` / false | |
 | `LOG_LEVEL` | `INFO` | |
 
 **Portability:** do not hard-code `/home/<user>/...` in committed files. Prefer `~/.metaharness/...` or relative `./data/sandbox`.
+
+## Router
+
+With `ROUTER_ENABLED` on, `run` first asks the worker (thinking off, about 0.05 s) whether the task is SIMPLE (an answer or one tool action) or COMPLEX. SIMPLE tasks run one worker step and end with `route: direct`. If that step fails (an `ERROR`, a traceback, or a nonzero exit), the task falls back to the lead's plan. COMPLEX, unclear, or classifier errors take the full path. The result panel title shows the route.
+
+## MCP server
+
+`metaharness mcp` speaks MCP over stdio. Tools: `run_shell`, `write_file`, `read_file`, `list_files`, `search_knowledge`, and `run_task` (the whole agent loop). File and shell tools take a `task_id` (default `mcp`) naming the sandbox subdirectory; paths that escape it return `ERROR: ...`. Example client entry:
+
+```json
+{"mcpServers": {"metaharness": {"command": "/path/to/metaharness/.venv/bin/metaharness", "args": ["mcp"]}}}
+```
 
 ## Deployment modes
 

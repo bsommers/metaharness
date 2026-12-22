@@ -34,5 +34,7 @@ def read_file(path: str, task_id: str = "adhoc") -> str:
 
 def list_files(pattern: str | None = None, task_id: str = "adhoc") -> str:
     root = task_sandbox_dir(task_id)
+    if pattern and (Path(pattern).is_absolute() or ".." in Path(pattern).parts):
+        raise PermissionError(f"pattern escapes sandbox: {pattern}")
     files = sorted(root.rglob(pattern or "*"))
     return "\n".join(str(f.relative_to(root)) for f in files if f.is_file()) or "(empty sandbox)"

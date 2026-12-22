@@ -44,20 +44,13 @@ def _action(tool: str, **args: Any) -> str:
 def run_graph(task: str, thread_id: str = "t") -> dict[str, Any]:
     """Same topology as graph.builder.build_graph, but with an in-memory saver."""
     from langgraph.checkpoint.memory import InMemorySaver
-    from langgraph.graph import END, StateGraph
+    from langgraph.graph import StateGraph
 
+    from metaharness.graph.builder import add_nodes_and_edges
     from metaharness.graph.state import AgentState
 
     g = StateGraph(AgentState)
-    g.add_node("plan", nodes.plan)
-    g.add_node("execute", nodes.execute)
-    g.add_node("inspect", nodes.inspect)
-    g.set_entry_point("plan")
-    g.add_edge("plan", "execute")
-    g.add_edge("execute", "inspect")
-    g.add_conditional_edges(
-        "inspect", nodes.route_after_inspect, {"execute": "execute", "end": END}
-    )
+    add_nodes_and_edges(g)
     app = g.compile(checkpointer=InMemorySaver())
     cfg = {"configurable": {"thread_id": thread_id}}
     return app.invoke({"task": task, "status": "running"}, cfg)
@@ -70,6 +63,7 @@ def offline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         sandbox_root=tmp_path / "sandbox",
         state_db=tmp_path / "state" / "state.db",
         max_iterations=5,
+        router_enabled=False,
     )
     monkeypatch.setattr(config, "_settings", settings)
 

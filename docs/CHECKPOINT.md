@@ -1,60 +1,66 @@
 ---
-status: IN PROGRESS — Mode A live (Phase 1 complete); next Phase 5
+status: Phase 5 complete (uncommitted) — all roadmap phases done
 next: `bash infra/scripts/check.sh`
 depends: []
 ---
 
-# Checkpoint — metaharness — 2026-12-19
+# Checkpoint — metaharness — 2026-12-20
 
-**Status:** IN PROGRESS — Phases 0–4 complete; Mode A lead live on GPU 1  
-**Branch:** `main`, pushed to origin  
+**Status:** Phases 0–5 complete. 05-01 and 05-02 are **uncommitted**.  
+**Branch:** `main` at `b520ecd` (= origin/main); working tree dirty  
 **Repo:** https://github.com/bsommers/metaharness (public)
 
 ## 1. Goal & Context (user words)
 
-"commit and push; then Phase 4 Mode A" — Phase 2–4 slice pushed as `5cc19a2`, then Plan 01-02 (Mode A lead cutover).
+"Read docs/CHECKPOINT.md and verify its state claims, then continue" → all 2026-12-19 claims verified, then 05-01 and 05-02. User declined the follow-up questions (commit, LICENSE, pi, next), so: no commit, pi left on the lead, continued to 05-02.
 
 ## 2. Done (with evidence)
 
-- `mh-lead` on `:8000` serves `lead` (Qwen2.5-Coder-32B-Instruct-AWQ, GPU 1 R9700): model 18.1 GiB, KV 9.6 GiB (39k tokens).
-- `.env` (gitignored) switched to Mode A: `LEAD_BASE_URL=http://127.0.0.1:8000/v1`, `LEAD_MODEL=lead`.
-- `metaharness models` → lead and worker both ✓.
-- Live sum 1..10 task: 3/3 runs `done`, 2 iterations, ~13 s each, final answer reports 55.
-- Benchmark (batch 1, 512 tokens): lead TTFT 132 ms, ~13.9 tok/s; worker TTFT 50 ms, ~101 tok/s.
-- Loop fixes: RETRY text passed to the worker as `feedback`; inspect sees accepted-step history; plan prompt asks for relative paths.
-- Gate: `bash infra/scripts/check.sh` → all gates passed.
+### 05-01 dogfooding
+- Lead tool calls: vLLM plugin `infra/vllm/qwen25_coder_tool_parser.py` (`--tool-call-parser qwen25_coder`, mounted `/plugins`). Live: non-stream and stream return real `tool_calls`; plain code answers keep the closing fence.
+- `infra/scripts/provider-swap.sh` fixed (MODE parse bug, Python env access); writes `lead`, contextWindow 32768, maxTokens 4096. pi → `metaharness-lead / lead`; fib task ran with write+bash in 51 s.
+
+### 05-02 router + MCP
+- Router (EXT-01): entry node `route` asks the worker SIMPLE/COMPLEX (thinking off, ~0.05 s, few-shot prompt; 15/16 on a probe set, the miss errs to COMPLEX). SIMPLE → one worker step (thinking off) → `direct_check` → done, or escalate to `plan` on ERROR/traceback/nonzero exit. Settings `ROUTER_ENABLED` (default on), `ROUTER_MAX_CHARS` 200; CLI `--router/--no-router`; result title shows route.
+  - Live: "17 × 3" direct; date via shell direct 3.1 s (full path 6.4 s); sum 1..10 still full → 55.
+- Granite thinking: without `chat_template_kwargs.enable_thinking=false` the worker writes ~1800 reasoning tokens (23 s) before answering. vLLM structured `choice` is ignored behind `--reasoning-parser granite`.
+- MCP (EXT-03): `src/metaharness/mcp_server.py`, `metaharness mcp` (stdio), extra `.[mcp]` (mcp 2.4, `MCPServer`). Tools: run_shell, write_file, read_file, list_files, search_knowledge, run_task. Live stdio smoke: tools listed, shell in bwrap `/mnt`, `..` rejected, run_task done/direct.
+- Security: `task_sandbox_dir` now rejects task ids that are not one safe path segment (was a traversal: `../x` created/bound dirs outside the sandbox); `list_files` rejects absolute or `..` patterns.
+- Test helpers in `test_e2e_offline.py` / `test_resilience.py` now build the real topology via `graph.builder.add_nodes_and_edges` (router off in their fixtures).
+- Gate: `bash infra/scripts/check.sh` → all passed, 115 tests.
+- Docs: README (features + sketch), `docs/running.md` (router, MCP, env vars), `docs/architecture.md` (lead parser). ROADMAP Phase 5 ✓, STATE 100%.
 
 ## 3. Failed / blocked / dead ends
 
-- `--gpu-memory-utilization 0.85` failed: KV 7.98 GiB vs 8.0 GiB needed for 32k. Now 0.90.
-- Lead `hermes` parser leaves `tool_calls` empty (Qwen2.5-Coder emits `<tools>`). Harmless: the lead is text-only in the graph.
-- Before the loop fixes, live runs exhausted the budget: the plan used `/sum_script.py`, and inspect judged each step against the whole task with no history.
-- Could not stop Ollama (`sudo` needs a password). It is idle with no VRAM; loading a model there would contend with mh-lead.
+- Prompting cannot fix lead tool calls (template already asks for `<tool_call>`).
+- Worker structured outputs (`choice`) do not apply with the granite reasoning parser; use `enable_thinking=false` + first-word parse.
+- Without few-shot examples the router labelled "write a script, run it" SIMPLE.
+- Could not stop Ollama (`sudo` password). Idle, no models.
 
-## 4. Bugs fixed this session
+## 4. Known rough edges
 
-- RETRY guidance never reached the worker.
-- Inspect lacked step history and never answered NEXT for partial progress.
-- Lead container re-downloaded weights on recreate (HF cache now mounted).
+- Direct answers can include a JSON action line the worker wrote but never executed (worker text parser only reads fenced or whole-text JSON).
+- Full-path worker steps still run with thinking on (~20 s each). Turning it off could speed every run; untested for tool-call quality.
 
 ## 5. State that may have changed
 
-- Docker: `mh-lead` (:8000), `mh-worker` (:8001), `mh-qdrant` (:6333) all up.
-- Ollama service active, no models loaded.
-- Live-run artifacts in `data/sandbox/modea-*` (gitignored).
+- Docker: `mh-lead` (parser plugin), `mh-worker`, `mh-qdrant` up.
+- pi defaults to the lead; rollback `bash infra/scripts/provider-swap.sh to-ollama`.
+- venv has `mcp` 2.4 installed (`pip install -e '.[mcp]'`).
+- Scratch probes (lead tool probe, MCP smoke, pi dogfood) live outside the repo.
 
 ## 6. Explicit authorizations
 
-- User: "commit and push; then Phase 4 Mode A".
+- "continue" only. **No commit/push authorized.**
 
 ## 7. Next steps (exact commands)
 
-1. Baseline: `bash infra/scripts/check.sh` and `.venv/bin/metaharness models`
-2. Product next: **Phase 5** (`05-01` dogfood provider swap, `05-02` router + MCP).
-3. Optional: `sudo systemctl stop ollama` (or disable) to keep GPU 1 exclusive for mh-lead.
-4. Optional: a faster lead kernel or model (decode ~14 tok/s is the bottleneck).
+1. `bash infra/scripts/check.sh` and `.venv/bin/metaharness models`
+2. Ask the user to commit (suggest two commits: 05-01 parser+swap, 05-02 router+MCP+hardening) and whether to include `LICENSE`.
+3. Optional: worker thinking off on the full path (measure tool-call quality first); EXT-02 / EXT-04 are unplanned.
 
-## 8. Open questions / deferred
+## 8. Open questions
 
-- Stop or disable Ollama permanently?
-- Start Phase 5?
+- Commit and push? Include `LICENSE`?
+- Keep pi on the lead?
+- Stop/disable Ollama permanently?

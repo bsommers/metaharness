@@ -18,4 +18,5 @@ class AgentState(TypedDict, total=False):
     artifacts: dict[str, str]              # path -> content produced in sandbox
     iterations: int                        # execute/inspect cycles used so far
     status: str                            # "running" | "done" | "failed" | "degraded"
+    route: str                             # "direct" (worker only) | "full" (lead plans/inspects)
     final_answer: str
