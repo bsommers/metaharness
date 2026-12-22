@@ -76,6 +76,7 @@ All are optional if defaults work. Values come from process env and `.env` (see 
 | `MAX_ITERATIONS` | `5` | Overridden by `--budget` |
 | `ROUTER_ENABLED` | `1` / true | Worker classifies tasks; SIMPLE ones skip the lead |
 | `ROUTER_MAX_CHARS` | `200` | Longer tasks always take the full lead path |
+| `WORKER_THINKING` | `1` / true | Granite reasoning on full-path worker steps; keep on (see below) |
 | `LLM_TIMEOUT_S` | `120` | |
 | `LLM_RETRIES` | `3` | |
 | `NETWORK_IN_SANDBOX` | `0` / false | |
@@ -86,6 +87,10 @@ All are optional if defaults work. Values come from process env and `.env` (see 
 ## Router
 
 With `ROUTER_ENABLED` on, `run` first asks the worker (thinking off, about 0.05 s) whether the task is SIMPLE (an answer or one tool action) or COMPLEX. SIMPLE tasks run one worker step and end with `route: direct`. If that step fails (an `ERROR`, a traceback, or a nonzero exit), the task falls back to the lead's plan. COMPLEX, unclear, or classifier errors take the full path. The result panel title shows the route.
+
+`WORKER_THINKING=0` turns reasoning off for full-path worker steps too. Single steps get about 2.8x faster, but the worker then often writes broken JSON for file contents (double-escaped or unescaped quotes, stray brackets). Each broken call costs a lead retry, so end-to-end runs got slower and less reliable (fib task: thinking on 4/4 at about 13 s; off 4/4 at about 17 s, and 1/4 before the parser repairs). Leave it on.
+
+If the worker's tool call cannot be parsed, the step result is `ERROR: the tool call could not be parsed ...` and nothing runs, so the lead retries the step instead of accepting the raw text.
 
 ## MCP server
 

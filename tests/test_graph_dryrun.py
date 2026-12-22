@@ -56,6 +56,32 @@ def test_parse_action_raw_json():
     assert parse_action('{"x": 1}') is None
 
 
+def test_parse_action_ignores_trailing_junk():
+    assert parse_action('{"tool": "list_files", "args": {}}"}')["tool"] == "list_files"
+
+
+def test_parse_action_repairs_double_escaped_quotes():
+    text = '{"tool": "write_file", "args": {"path": "f.py", "content": "if n == \\\\"m\\\\":\\n  pass"}}'
+    act = parse_action(text)
+    assert act["args"]["content"] == 'if n == "m":\n  pass'
+
+
+def test_unparseable_action_is_an_error_not_a_result(monkeypatch):
+    # Real Granite output with thinking off: double-escaped quote ends the string early.
+    bad = '{"tool": "write_file", "args": {"path": "fib.py", "content": "x == \\\\"m\\\\":\\n"}"}'
+    _stub(monkeypatch, "worker_agent_with_tools", FakeResp(bad))
+    out = nodes.execute({"plan": ["write fib.py"], "current_step": 0}, {})
+    assert out["step_result"].startswith("ERROR: the tool call could not be parsed")
+    xml = "<tool_call>\n<function=run_shell>\n</tool_call>"
+    _stub(monkeypatch, "worker_agent_with_tools", FakeResp(xml))
+    assert nodes.execute({"plan": ["s"], "current_step": 0}, {})["step_result"].startswith("ERROR")
+
+
+def test_plain_prose_is_still_a_result(monkeypatch):
+    _stub(monkeypatch, "worker_agent_with_tools", FakeResp("The answer is 42."))
+    assert nodes.execute({"plan": ["s"], "current_step": 0}, {})["step_result"] == "The answer is 42."
+
+
 def test_list_files_dispatch(monkeypatch):
     _stub(
         monkeypatch,

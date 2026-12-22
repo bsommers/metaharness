@@ -1,66 +1,60 @@
 ---
-status: Phase 5 complete (uncommitted) — all roadmap phases done
+status: Phases 0–5 pushed; WORKER_THINKING experiment + parser hardening uncommitted
 next: `bash infra/scripts/check.sh`
 depends: []
 ---
 
-# Checkpoint — metaharness — 2026-12-20
+# Checkpoint — metaharness — 2026-12-21
 
-**Status:** Phases 0–5 complete. 05-01 and 05-02 are **uncommitted**.  
-**Branch:** `main` at `b520ecd` (= origin/main); working tree dirty  
+**Status:** All roadmap phases done and pushed. One small uncommitted follow-up (below).  
+**Branch:** `main` at `362c3ac` (= origin/main); working tree dirty  
 **Repo:** https://github.com/bsommers/metaharness (public)
 
 ## 1. Goal & Context (user words)
 
-"Read docs/CHECKPOINT.md and verify its state claims, then continue" → all 2026-12-19 claims verified, then 05-01 and 05-02. User declined the follow-up questions (commit, LICENSE, pi, next), so: no commit, pi left on the lead, continued to 05-02.
+"resume from checkpoint" → verified 2026-12-20 claims (git, containers, gate 115 tests, models, mcp 2.4). Then user chose: "Two commits (05-01 ...; 05-02 ...), then push", LICENSE "Yes, include", next "Measure turning worker thinking off on the full path (speed vs tool-call quality)".
 
 ## 2. Done (with evidence)
 
-### 05-01 dogfooding
-- Lead tool calls: vLLM plugin `infra/vllm/qwen25_coder_tool_parser.py` (`--tool-call-parser qwen25_coder`, mounted `/plugins`). Live: non-stream and stream return real `tool_calls`; plain code answers keep the closing fence.
-- `infra/scripts/provider-swap.sh` fixed (MODE parse bug, Python env access); writes `lead`, contextWindow 32768, maxTokens 4096. pi → `metaharness-lead / lead`; fib task ran with write+bash in 51 s.
-
-### 05-02 router + MCP
-- Router (EXT-01): entry node `route` asks the worker SIMPLE/COMPLEX (thinking off, ~0.05 s, few-shot prompt; 15/16 on a probe set, the miss errs to COMPLEX). SIMPLE → one worker step (thinking off) → `direct_check` → done, or escalate to `plan` on ERROR/traceback/nonzero exit. Settings `ROUTER_ENABLED` (default on), `ROUTER_MAX_CHARS` 200; CLI `--router/--no-router`; result title shows route.
-  - Live: "17 × 3" direct; date via shell direct 3.1 s (full path 6.4 s); sum 1..10 still full → 55.
-- Granite thinking: without `chat_template_kwargs.enable_thinking=false` the worker writes ~1800 reasoning tokens (23 s) before answering. vLLM structured `choice` is ignored behind `--reasoning-parser granite`.
-- MCP (EXT-03): `src/metaharness/mcp_server.py`, `metaharness mcp` (stdio), extra `.[mcp]` (mcp 2.4, `MCPServer`). Tools: run_shell, write_file, read_file, list_files, search_knowledge, run_task. Live stdio smoke: tools listed, shell in bwrap `/mnt`, `..` rejected, run_task done/direct.
-- Security: `task_sandbox_dir` now rejects task ids that are not one safe path segment (was a traversal: `../x` created/bound dirs outside the sandbox); `list_files` rejects absolute or `..` patterns.
-- Test helpers in `test_e2e_offline.py` / `test_resilience.py` now build the real topology via `graph.builder.add_nodes_and_edges` (router off in their fixtures).
-- Gate: `bash infra/scripts/check.sh` → all passed, 115 tests.
-- Docs: README (features + sketch), `docs/running.md` (router, MCP, env vars), `docs/architecture.md` (lead parser). ROADMAP Phase 5 ✓, STATE 100%.
+- Pushed `26aa1ba` feat(05-01) lead parser + provider-swap, `362c3ac` feat(05-02) router + MCP + hardening + Apache-2.0 LICENSE. Scrubbed a local scratch path from CHECKPOINT before pushing.
+- **Uncommitted:**
+  - `config.py`: `worker_thinking: bool = True` (`WORKER_THINKING`); `nodes.execute` passes `thinking=` explicitly (direct route always off).
+  - `nodes.parse_action`: `raw_decode` (ignores trailing junk) and a fallback that rewrites `\\"` → `\"` only after strict parse fails.
+  - `nodes.execute`: if the worker clearly attempted a tool call (`"tool":`, `<tool_call>`, `<function=`) but it cannot be parsed → `ERROR: the tool call could not be parsed ...` (previously the raw JSON became the step result and the lead accepted it).
+  - Tests: `test_router.py` (+1, updated kwargs), `test_graph_dryrun.py` (+4). Gate: all passed.
+  - `docs/running.md`: `WORKER_THINKING` row + measurement paragraph.
+- **Measurements (live):**
+  - Single steps, 10 step prompts × 2 reps: thinking on mean 2.44 s, right tool 80%; off mean 0.88 s, right tool 100%. Native `tool_calls` 0% both (known granite4 behaviour; XML/JSON text path).
+  - Fib task end-to-end, router off: thinking on 4/4 done, ~11–14 s. Off before fixes 1/4; after explicit-ERROR fix 3/4; after `\\"` repair 4/4 at mean ~17 s (retries).
+  - Decision: keep `WORKER_THINKING` on by default. The "~20 s per thinking step" claim in old notes is stale (steps are 1–10 s).
 
 ## 3. Failed / blocked / dead ends
 
-- Prompting cannot fix lead tool calls (template already asks for `<tool_call>`).
-- Worker structured outputs (`choice`) do not apply with the granite reasoning parser; use `enable_thinking=false` + first-word parse.
-- Without few-shot examples the router labelled "write a script, run it" SIMPLE.
+- Thinking-off worker JSON for code content breaks in several shapes (double-escaped quotes, unescaped quotes, stray `]`/`"`); temperature 0 makes retries byte-identical. Not worth more heuristics.
 - Could not stop Ollama (`sudo` password). Idle, no models.
 
 ## 4. Known rough edges
 
-- Direct answers can include a JSON action line the worker wrote but never executed (worker text parser only reads fenced or whole-text JSON).
-- Full-path worker steps still run with thinking on (~20 s each). Turning it off could speed every run; untested for tool-call quality.
+- Worker never produces native `tool_calls` through vLLM granite4; everything goes through the text parsers.
+- Retries at temperature 0 can repeat the exact same broken output; a small temperature bump on retry is untested.
 
 ## 5. State that may have changed
 
 - Docker: `mh-lead` (parser plugin), `mh-worker`, `mh-qdrant` up.
 - pi defaults to the lead; rollback `bash infra/scripts/provider-swap.sh to-ollama`.
-- venv has `mcp` 2.4 installed (`pip install -e '.[mcp]'`).
-- Scratch probes (lead tool probe, MCP smoke, pi dogfood) live outside the repo.
+- Scratch probes (A/B script, fib repeat) live outside the repo; no background processes.
 
 ## 6. Explicit authorizations
 
-- "continue" only. **No commit/push authorized.**
+- The 05-01/05-02 commit+push was authorized and done. **The follow-up above is not authorized to commit.**
 
 ## 7. Next steps (exact commands)
 
 1. `bash infra/scripts/check.sh` and `.venv/bin/metaharness models`
-2. Ask the user to commit (suggest two commits: 05-01 parser+swap, 05-02 router+MCP+hardening) and whether to include `LICENSE`.
-3. Optional: worker thinking off on the full path (measure tool-call quality first); EXT-02 / EXT-04 are unplanned.
+2. Ask to commit the follow-up (suggest: `fix(worker): explicit error for unparseable tool calls; WORKER_THINKING setting`).
+3. Optional: temperature bump on retry; EXT-02 / EXT-04 are unplanned.
 
 ## 8. Open questions
 
-- Commit and push? Include `LICENSE`?
-- Keep pi on the lead?
-- Stop/disable Ollama permanently?
+- Commit and push the follow-up?
+- Keep pi on the lead? Stop/disable Ollama permanently?

@@ -87,7 +87,14 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 def test_direct_path_disables_worker_thinking(env: dict[str, Any]) -> None:
     env["state"]["worker"] = [_action("read_file", path="missing.txt"), _action("list_files")]
     run_graph("show missing.txt")
-    assert env["worker_kwargs"] == [{"thinking": False}, {}]
+    assert env["worker_kwargs"] == [{"thinking": False}, {"thinking": True}]
+
+
+def test_worker_thinking_setting_disables_full_path_thinking(env: dict[str, Any]) -> None:
+    env["settings"].worker_thinking = False
+    env["state"]["worker"] = [_action("read_file", path="missing.txt"), _action("list_files")]
+    run_graph("show missing.txt")
+    assert env["worker_kwargs"] == [{"thinking": False}, {"thinking": False}]
 
 
 def test_simple_task_skips_lead(env: dict[str, Any]) -> None:

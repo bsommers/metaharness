@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     # Router: the worker classifies short tasks; SIMPLE ones skip the lead entirely.
     router_enabled: bool = True
     router_max_chars: int = 200
+    # Granite reasoning on full-path execute steps (direct route always runs without it).
+    worker_thinking: bool = True
     llm_timeout_s: int = 120
     llm_retries: int = 3
     network_in_sandbox: bool = False

@@ -60,14 +60,26 @@ def parse_action(text: str) -> dict | None:
     if m:
         candidates.append(m.group(1))
     candidates.append(text.strip())
+    # Granite with thinking off double-escapes quotes inside strings (\\" for \");
+    # only tried after the strict candidates fail.
+    candidates += [c.replace('\\\\"', '\\"') for c in candidates if '\\\\"' in c]
+    decoder = json.JSONDecoder()
     for c in candidates:
         try:
-            obj = json.loads(c)
+            # raw_decode tolerates trailing junk after a complete object.
+            obj, _ = decoder.raw_decode(c)
         except (json.JSONDecodeError, TypeError):
             continue
         if isinstance(obj, dict) and "tool" in obj:
             return obj
     return None
+
+
+def _looks_like_action(text: str) -> bool:
+    """True when the worker clearly tried to call a tool (JSON or Granite markup)."""
+    import re
+
+    return bool(re.search(r'"tool"\s*:|<tool_call>|<function=', text))
 
 
 def parse_granite_tool_call(text: str) -> dict | None:
@@ -353,9 +365,9 @@ def execute(state: AgentState, config: RunnableConfig) -> dict:
             f"Reviewer feedback:\n{feedback[:2000]}"
         )
     # Primary path: model-native tool_calls via bind_tools; JSON text is fallback.
-    agent_kw = {"thinking": False} if state.get("route") == "direct" else {}
+    thinking = state.get("route") != "direct" and get_settings().worker_thinking
     try:
-        resp = worker_agent_with_tools(**agent_kw).invoke(
+        resp = worker_agent_with_tools(thinking=thinking).invoke(
             [
                 SystemMessage(content=worker_system_prompt()),
                 HumanMessage(content=prompt + _action_block()),
@@ -371,7 +383,13 @@ def execute(state: AgentState, config: RunnableConfig) -> dict:
     text = _message_text(resp)
     raw = resolve_action(resp)
     result = text
-    if raw:
+    if not raw and _looks_like_action(text):
+        result = (
+            "ERROR: the tool call could not be parsed (invalid JSON or markup), so nothing "
+            "was executed. Emit exactly one valid tool call.\n"
+            f"Unparsed output:\n{text[:1500]}"
+        )
+    elif raw:
         try:
             act = Action(**raw)
             args = act.validated_args()
