@@ -1,5 +1,5 @@
 ---
-status: Phases 0–5 pushed; WORKER_THINKING experiment + parser hardening uncommitted
+status: All work pushed (784e093); working tree clean
 next: `bash infra/scripts/check.sh`
 depends: []
 ---
@@ -44,4 +44,4 @@ docker ps --filter name=mh-
 bash infra/scripts/check.sh
 ```
 
-Then ask whether to commit the thinking setting + parser hardening (not authorized yet).
+Nothing pending to commit; next work is optional (retry temperature bump, EXT-02 / EXT-04).
