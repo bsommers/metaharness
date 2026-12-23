@@ -6,7 +6,7 @@ depends: []
 
 # Checkpoint — metaharness — 2026-12-21
 
-**Status:** All roadmap phases done and pushed. One small uncommitted follow-up (below).  
+**Status:** All roadmap phases and the worker follow-up are done and pushed. Nothing pending.  
 **Branch:** `main` at `784e093` (= origin/main); working tree clean  
 **Repo:** https://github.com/bsommers/metaharness (public)
 
